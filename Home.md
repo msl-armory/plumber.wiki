@@ -1,1 +1,50 @@
-Welcome to the plumber wiki!
+# Plumber
+
+Middleware pipelines for host-free .NET projects. The same shape ASP.NET Core gives web apps — request, response, a chain of steps with DI and configuration — for console apps, Lambdas, queue consumers, file processors, and anything else that lives outside a host.
+
+```bash
+dotnet add package MSL.Plumber.Pipeline
+```
+
+```csharp
+using Plumber;
+
+using var handler = RequestHandlerBuilder
+    .Create<string, string>()
+    .Build();
+
+handler.Use((context, next) =>
+{
+    context.Response = $"Hello, {context.Request}!";
+    return next(context);
+});
+
+var greeting = await handler.InvokeAsync("World");
+Console.WriteLine(greeting); // Hello, World!
+```
+
+## Where to start
+
+**New to middleware pipelines?** Start with the [Concepts](Concepts) page — it explains the mental model from scratch, then walks through a realistic build in the [Tutorial](Tutorial), and finishes with a guided tour of the [Sample.Cli walkthrough](Sample-Cli-Walkthrough).
+
+**Already familiar with the shape (ASP.NET Core middleware, MediatR, similar)?** Jump into [Building a Pipeline](Building-A-Pipeline), then [Middleware](Middleware) and [Request Lifecycle](Request-Lifecycle). The [API Cheat Sheet](API-Cheat-Sheet) is the fastest reference.
+
+**Looking for a specific scenario?** The Recipes section has full walkthroughs:
+
+- [AWS Lambda — API Gateway HTTP](Recipe-Aws-Lambda-Api-Gateway)
+- [AWS Lambda — SQS event source](Recipe-Aws-Lambda-Sqs)
+- [Azure Functions — HTTP trigger](Recipe-Azure-Functions-Http)
+- [SQS polling consumer (console)](Recipe-Sqs-Polling-Console)
+- [ASP.NET Core integration (host-mode)](Recipe-Aspnet-Host-Integration)
+- [Generic Host BackgroundService worker](Recipe-Background-Service-Worker)
+- [Webhook receiver (minimal API)](Recipe-Webhook-Receiver)
+- [Multi-command CLI dispatcher](Recipe-Cli-Multi-Command-Dispatcher)
+- [File watcher / batch processor](Recipe-File-Watcher)
+
+**Migrating from v2.x?** See [Migration](Migration). v3 reshaped the public API around concrete types and explicit configuration; the page covers each break with before/after.
+
+## Scope of this wiki
+
+These pages document Plumber **v3.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/marklauter/plumber/releases/tag/v2.3.3) for anyone still on the previous line.
+
+Plumber targets .NET 10. The [README](https://github.com/marklauter/plumber/blob/main/README.md) in the repository root is the canonical short-form reference; this wiki expands on it with beginner content, recipes, and per-type API reference.
