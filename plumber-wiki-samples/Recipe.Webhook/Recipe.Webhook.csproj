@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+	<PropertyGroup>
+		<RootNamespace>Webhooks.Api</RootNamespace>
+		<AssemblyName>Recipe.Webhook</AssemblyName>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="MSL.Plumber.Pipeline" />
+	</ItemGroup>
+
+</Project>
