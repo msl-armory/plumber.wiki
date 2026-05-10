@@ -425,7 +425,7 @@ The pipeline itself is easy to test; the runtime types around it are the rough e
 - `Microsoft.Azure.Functions.Worker.Extensions.Http` 3.3.0
 - Azure Functions runtime v4
 
-The isolated worker SDK ships frequent updates. Check the [Microsoft.Azure.Functions.Worker* packages on NuGet](https://www.nuget.org/profiles/AzureFunctions) before copying these versions into a new project.
+The isolated worker SDK ships frequent updates. Check the [Microsoft.Azure.Functions.Worker* packages on NuGet](https://www.nuget.org/packages?q=Microsoft.Azure.Functions.Worker) before copying these versions into a new project.
 
 ## See also
 
