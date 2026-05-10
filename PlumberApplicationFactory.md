@@ -2,9 +2,9 @@
 
 > **Preview** — `Plumber.Testing` lives in the source tree but is not yet published to NuGet. Until it ships, take a project reference to `Plumber.Testing` directly. The API documented here is stable in shape but may evolve before the NuGet release.
 
-`PlumberApplicationFactory<TRequest, TResponse>` is modeled on ASP.NET Core's `WebApplicationFactory<TEntryPoint>`. It wraps your real production pipeline so tests can build it once, swap services or configuration surgically, invoke the pipeline, and dispose everything cleanly when the test ends.
+`PlumberApplicationFactory<TRequest, TResponse>` wraps your real production pipeline so tests can build it once, swap services or configuration surgically, invoke the pipeline, and dispose everything cleanly when the test ends. The shape is modeled on ASP.NET Core's `WebApplicationFactory<TEntryPoint>`.
 
-If you're looking for the strategy-level discussion of when to use the factory versus building a handler directly in your test, see [Testing](Testing). This page is the surface reference.
+For the strategy-level discussion of when to use the factory versus building a handler directly in your test, see [Testing](Testing). This page is the surface reference.
 
 ## Constructor
 
@@ -21,7 +21,7 @@ public PlumberApplicationFactory(
 | `configurePipeline` | Adds middleware to the built handler and returns it. Typically your application's `Pipeline.Configure` method. |
 | `args` | Command-line args forwarded to the builder. Defaults to an empty array. |
 
-The factory does nothing eager in the constructor. The builder factory and pipeline configurator are both stored and only invoked when you call `CreateHandler()` (or `InvokeAsync`, which calls it for you). That lazy posture is what makes `WithBuilder`, `WithServices`, and the other hooks work — they queue customizations that run *between* `createBuilder` and the eventual `Build()`.
+The constructor is lazy. The builder factory and pipeline configurator are stored and only invoked when you call `CreateHandler()` (or `InvokeAsync`, which calls it for you). That lazy posture is what makes `WithBuilder`, `WithServices`, and the other hooks work — they queue customizations that run *between* `createBuilder` and the eventual `Build()`.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -37,7 +37,7 @@ All customization hooks return the factory for chaining. All of them queue an ac
 
 ### `WithBuilder(Action<RequestHandlerBuilder<TReq, TRes>>)`
 
-The escape hatch. The other hooks are sugar over this one; reach for it when you need to do something that doesn't have a dedicated method, like calling `AddDefaultConfigurationSources()` or chaining multiple `Configure*` calls in one go.
+Hands you the raw builder for anything the other hooks omit — `AddDefaultConfigurationSources()`, chaining several `Configure*` calls together, or any builder method that has no dedicated wrapper. The other hooks are sugar over this one.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -50,7 +50,7 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
 
 ### `WithServices(Action<IServiceCollection>)`
 
-Sugar for the most common case: swapping or adding service registrations. Internally calls `ConfigureServices((services, _) => configure(services))`.
+Swaps or adds service registrations — the most common test-time override. Internally calls `ConfigureServices((services, _) => configure(services))`.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -60,7 +60,7 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
         services.AddSingleton<ITokenizer>(new StubTokenizer(["a", "b", "c"])));
 ```
 
-To replace a service registered in `Pipeline.CreateBuilder`, the simplest pattern is `Replace`:
+To replace a service registered in `Pipeline.CreateBuilder`, the simplest pattern is `RemoveAll` followed by an `Add`:
 
 ```csharp
 .WithServices(services =>
@@ -74,7 +74,7 @@ To replace a service registered in `Pipeline.CreateBuilder`, the simplest patter
 
 ### `WithServices(Action<IServiceCollection, IConfiguration>)`
 
-Same as above, but the callback receives the built `IConfiguration` so you can pick implementations based on test settings.
+Swaps or adds service registrations with access to the built `IConfiguration`, so the test can pick implementations based on its own settings.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -94,7 +94,7 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
 
 ### `WithLogging(Action<ILoggingBuilder>)`
 
-Adjust logging — usually to add an in-memory provider for assertions, or to bump the level for a specific test.
+Adjusts logging — usually to add an in-memory provider for assertions, or to bump the level for a specific test.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -105,7 +105,7 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
 
 ### `WithConfiguration(Action<IConfigurationBuilder>)`
 
-Add configuration sources without touching the builder directly. Useful for layering test-specific JSON or environment-style sources on top of whatever the production builder configures.
+Adds configuration sources without touching the builder directly. Useful for layering test-specific JSON or environment-style sources on top of whatever the production builder configures.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -117,7 +117,7 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
 
 ### `WithInMemorySettings(IEnumerable<KeyValuePair<string, string?>>)`
 
-The most common configuration override: seed a handful of keys in memory.
+Seeds a handful of configuration keys in memory — the most common configuration override.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -147,7 +147,9 @@ The first call to `CreateHandler()` does the real work:
 
 Subsequent calls return the same cached instance. The factory is its own little singleton container.
 
-Once `CreateHandler()` has been called (whether you called it directly or `InvokeAsync` did), the configuration hooks are frozen. Calling `WithBuilder`, `WithServices`, `WithLogging`, `WithConfiguration`, or `WithInMemorySettings` after that throws `InvalidOperationException`. The intent is to make the order of operations obvious in your tests: configure first, then invoke.
+### Freeze-after-create
+
+Once `CreateHandler()` has run (whether you called it directly or `InvokeAsync` did), the configuration hooks freeze. Calling `WithBuilder`, `WithServices`, `WithLogging`, `WithConfiguration`, or `WithInMemorySettings` after that throws `InvalidOperationException`. The intent is to make the order of operations obvious in your tests: configure first, then invoke.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -184,7 +186,7 @@ Assert.Equal("hello, world!", report!.Normalized);
 
 Returns `Task<TResponse?>` because the underlying handler returns `TResponse?` — a middleware chain that completes without anyone assigning `context.Response` produces a null response.
 
-For tests that need to fire many requests through the same handler, hold on to `CreateHandler()` and invoke it directly:
+For tests that fire many requests through the same handler, hold on to `CreateHandler()` and invoke it directly:
 
 ```csharp
 var handler = factory.CreateHandler();

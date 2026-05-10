@@ -12,7 +12,6 @@
 - [Testing](Testing)
 - [PlumberApplicationFactory](PlumberApplicationFactory)
 - [Advanced](Advanced)
-- [API cheat sheet](API-Cheat-Sheet)
 - [FAQ](FAQ)
 - [Migration](Migration)
 

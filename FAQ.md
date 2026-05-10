@@ -1,22 +1,30 @@
 # FAQ
 
-Short answers to the questions that come up most often. For the conceptual model, start with [Concepts](Concepts); for the full API, see the [API cheat sheet](API-Cheat-Sheet).
+Short answers to the questions that come up most often.
 
 ## Comparisons
 
 ### How does Plumber compare to ASP.NET Core middleware?
 
-Same shape, different host. Plumber's `RequestContext<TRequest, TResponse>` is the typed analogue of `HttpContext`; the `Use` overloads, the onion execution model, and the per-request DI scope all behave the same way. The mental model transfers wholesale — the typed `(TRequest, TResponse)` pair is the only real difference.
+Same shape, different host.
+
+`RequestContext<TRequest, TResponse>` is the typed analogue of `HttpContext`. The `Use` overloads, the onion execution model, and the per-request DI scope all behave the same way.
+
+The mental model transfers wholesale — the typed `(TRequest, TResponse)` pair is the only real difference.
 
 ### Can I use Plumber alongside ASP.NET Core?
 
-Yes. Use `RequestHandler.Create<TReq, TRes>(serviceProvider)` to build a handler that reuses the host's `IServiceProvider` instead of building its own. This is useful when a non-HTTP pipeline (a background worker, a queue handler, a webhook dispatcher) should share the host's services. See [Advanced](Advanced) and the [ASP.NET Core integration recipe](Recipe-Aspnet-Host-Integration).
+Yes. Use `RequestHandler.Create<TReq, TRes>(serviceProvider)` to build a handler that reuses the host's `IServiceProvider` instead of building its own.
+
+This is useful when a non-HTTP pipeline (a background worker, a queue handler, a webhook dispatcher) should share the host's services. See [Advanced](Advanced) and the [ASP.NET Core integration recipe](Recipe-Aspnet-Host-Integration).
 
 ### How is this different from MediatR?
 
-MediatR is a command bus: many handlers, routed by request type, dispatched by the framework. Plumber is a pipeline: one chain per `(TRequest, TResponse)` pair, traversed in registration order, with each step able to short-circuit. Use MediatR when the dispatcher is the point. Use Plumber when the pipeline is the point — a Lambda function, a queue consumer, a CLI command.
+MediatR is a command bus: many handlers, routed by request type, dispatched by the framework.
 
-See [Concepts](Concepts) for the long-form comparison.
+Plumber is a pipeline: one chain per `(TRequest, TResponse)` pair, traversed in registration order, with each step able to short-circuit.
+
+Use MediatR when the dispatcher is the point. Use Plumber when the pipeline is the point — a Lambda function, a queue consumer, a CLI command. See [Concepts](Concepts) for the long-form comparison.
 
 ### Do I need DI to use Plumber?
 
@@ -57,15 +65,23 @@ Common causes:
 
 ### What do I need to do to load appsettings.json?
 
-Call `AddJsonFile("appsettings.json", optional: true)` on the builder explicitly. v3 configuration is opt-in — nothing is loaded automatically except the command-line args appended at `Build()` time. For the conventional set (`appsettings.json`, `appsettings.{ENV}.json`, `DOTNET_*` env vars, all env vars), call `AddDefaultConfigurationSources()`. User secrets remain opt-in via `AddUserSecrets<T>()`.
+Call `AddJsonFile("appsettings.json", optional: true)` on the builder explicitly.
 
-### Configure all middleware before the first invocation. Can I add middleware after the pipeline has been invoked?
+v3 configuration is opt-in — nothing is loaded automatically except the command-line args appended at `Build()` time.
 
-The first call to `InvokeAsync` builds the pipeline; later `Use` calls throw `InvalidOperationException`. Configure all middleware before your first invocation. The recommended pattern is a single `Pipeline.Configure` method that takes a `RequestHandler<TReq, TRes>` and returns it after registering every middleware — see the convention used in [Building a pipeline](Building-A-Pipeline).
+For the conventional set (`appsettings.json`, `appsettings.{ENV}.json`, `DOTNET_*` env vars, all env vars), call `AddDefaultConfigurationSources()`. User secrets remain opt-in via `AddUserSecrets<T>()`.
+
+### Can I add middleware after the pipeline has been invoked?
+
+Configure all middleware before your first invocation. The first call to `InvokeAsync` builds the pipeline; later `Use` calls throw `InvalidOperationException`.
+
+The recommended pattern is a single `Pipeline.Configure` method that takes a `RequestHandler<TReq, TRes>` and returns it after registering every middleware — see the convention used in [Building a pipeline](Building-A-Pipeline).
 
 ### When should I use `Unit`?
 
-Pick `Unit` as `TResponse` whenever the pipeline produces no meaningful return value: event handlers (SQS, SNS, EventBridge), queue consumers, notification dispatchers, fire-and-forget workers. `Unit` is more expressive than `object?` and keeps every handler typed uniformly as `RequestHandler<TRequest, TResponse>` — there is no separate void-returning shape.
+Pick `Unit` as `TResponse` whenever the pipeline produces no meaningful return value: event handlers (SQS, SNS, EventBridge), queue consumers, notification dispatchers, fire-and-forget workers.
+
+`Unit` is more expressive than `object?` and keeps every handler typed uniformly as `RequestHandler<TRequest, TResponse>` — there is no separate void-returning shape.
 
 ```csharp
 using var handler = RequestHandlerBuilder
@@ -80,7 +96,9 @@ await handler.InvokeAsync(batch);
 
 ### How do I cancel a long-running middleware?
 
-Cooperative cancellation. Inside the middleware, check `context.CancellationToken` periodically — `context.ThrowIfCanceled()` is the one-line shorthand. If a step does long-running work that already accepts a `CancellationToken` (HTTP calls, database queries, file IO), pass `context.CancellationToken` directly so the underlying operation observes the same signal:
+Cooperative cancellation. Inside the middleware, check `context.CancellationToken` periodically — `context.ThrowIfCanceled()` is the one-line shorthand.
+
+If a step does long-running work that already accepts a `CancellationToken` (HTTP calls, database queries, file IO), pass `context.CancellationToken` directly so the underlying operation observes the same signal:
 
 ```csharp
 public async Task InvokeAsync(RequestContext<MyReq, MyRes> context, HttpClient http)
@@ -113,7 +131,9 @@ catch (OperationCanceledException) { /* caller cancelled */ }
 
 ### What happens to exceptions thrown inside a middleware?
 
-They propagate out of `InvokeAsync` by default. Wrap an error-boundary middleware around the chain if you want to log, convert, or swallow them — see the example in [Request lifecycle](Request-Lifecycle).
+They propagate out of `InvokeAsync` by default.
+
+Wrap an error-boundary middleware around the chain if you want to log, convert, or swallow them — see the example in [Request lifecycle](Request-Lifecycle).
 
 ## See also
 

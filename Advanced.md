@@ -1,12 +1,18 @@
 # Advanced
 
-Three techniques you reach for once the basics aren't enough: hosting Plumber inside a DI container someone else owns, building a single recipe into multiple independent handlers, and replacing the `TimeProvider` so tests can control the clock. There's also a short note on the dispatch model — useful background for high-throughput pipelines.
+Three techniques you reach for once the basics aren't enough:
+
+- Hosting Plumber inside a DI container someone else owns.
+- Building a single recipe into multiple independent handlers.
+- Replacing the `TimeProvider` so tests can control the clock.
+
+There's also a short note on the dispatch model — useful background for high-throughput pipelines.
 
 ## Hosting inside an existing DI container
 
 The standalone `RequestHandlerBuilder.Create<TReq, TRes>()` path builds a handler that owns its own `IServiceProvider`. That's the right shape for a Lambda function or a CLI tool whose entire reason for existing is to run a Plumber pipeline.
 
-When the pipeline is one piece of a larger application — an ASP.NET Core minimal API, a console app built around `IHostBuilder`, a worker service — there's already a DI root. Building a second one inside Plumber means duplicate registrations, duplicate `IConfiguration`, two of every singleton. The host-mode factory exists to share the existing one instead:
+When the pipeline is one piece of a larger application — an ASP.NET Core minimal API, a console app built around `IHostBuilder`, a worker service — there's already a DI root. Building a second one inside Plumber means duplicate registrations, duplicate `IConfiguration`, two of every singleton. The host-mode factory shares the existing one instead:
 
 ```csharp
 using Plumber;
@@ -104,7 +110,7 @@ public async Task FirstScenarioAsync()
 }
 ```
 
-(In practice, [PlumberApplicationFactory](PlumberApplicationFactory) handles this for you. Direct `Build()` is the right tool when the factory is overkill.)
+In practice, [PlumberApplicationFactory](PlumberApplicationFactory) handles fresh-per-test handlers and the `WithServices` swap for you. Direct `Build()` is the right tool when the factory is overkill.
 
 ### Varying timeout per build
 
@@ -149,7 +155,7 @@ handler.Use<ProcessingMiddleware>();
 
 The `RemoveAll<TimeProvider>` is important — Plumber registers `TimeProvider.System` as a singleton during builder setup, so a plain `AddSingleton<TimeProvider>(fakeTime)` would lose to the existing registration depending on resolution order.
 
-A worked example for `Elapsed`:
+### Worked example: `Elapsed`
 
 ```csharp
 var fakeTime = new FakeTimeProvider();
@@ -171,7 +177,7 @@ fakeTime.Advance(TimeSpan.FromMilliseconds(500));
 var response = await task;
 ```
 
-A worked example for timeout firing:
+### Worked example: timeout firing
 
 ```csharp
 var fakeTime = new FakeTimeProvider();

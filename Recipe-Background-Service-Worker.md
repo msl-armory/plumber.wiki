@@ -1,8 +1,8 @@
 # Background Service Worker
 
-A long-running worker that consumes from a queue (or fires on a timer) and dispatches each unit of work through a Plumber pipeline. The worker lives inside a Generic Host — `Host.CreateApplicationBuilder` — so the same host-mode integration pattern from [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration) applies: register the handler as a singleton in the host's DI, resolve it in `BackgroundService`, invoke per item.
+A long-running worker that consumes from a queue (or fires on a timer) and dispatches each unit of work through a Plumber pipeline. The worker lives inside a Generic Host — `Host.CreateApplicationBuilder` — and resolves the handler from the host's DI as a singleton, then invokes it once per item inside `BackgroundService.ExecuteAsync`.
 
-This recipe shows the worker shape end-to-end: registration, the consume loop, graceful shutdown, error handling, and how to test the pipeline independently of the worker.
+The host-mode DI pattern is the same one [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration) sets up: register the handler as a singleton via `RequestHandler.Create<TReq, TRes>(sp)`, and each `InvokeAsync` call gets its own scope from the host's `IServiceScopeFactory`. This recipe shows the worker shape end-to-end — registration, the consume loop, graceful shutdown, error handling, and how to test the pipeline independently of the worker.
 
 ## When this recipe applies
 
@@ -13,7 +13,7 @@ You want a long-running worker that:
 - Cancels cleanly when the host shuts down.
 - Shares services with the host (config, logger, db context, http client factory).
 
-If the worker exists *outside* of a host — a console app polling SQS until you Ctrl-C it — see [Recipe-Sqs-Polling-Console](Recipe-Sqs-Polling-Console). That's the standalone variant. This recipe assumes the host is doing the lifecycle work for you.
+If the worker exists *outside* of a host — a console app polling SQS until you Ctrl-C it — see [Recipe-Sqs-Polling-Console](Recipe-Sqs-Polling-Console). That's the standalone variant: same shape but Plumber owns its own DI and lifecycle. This recipe assumes the host is doing the lifecycle work for you.
 
 ## Project setup
 
@@ -96,7 +96,7 @@ var host = builder.Build();
 await host.RunAsync();
 ```
 
-The handler is a singleton because it's reusable — see [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration#registering-the-handler-in-the-hosts-di) for the full lifetime rationale. Each call to `InvokeAsync` creates its own DI scope from the host's `IServiceScopeFactory`, so per-request services are fresh per message.
+The handler is a singleton because it's reusable. The middleware dispatch is compiled once at registration time and that compiled delegate is reused for every invocation; each call to `InvokeAsync` creates its own DI scope from the host's `IServiceScopeFactory`, so per-request services are fresh per message. See [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration#why-singleton) for the full lifetime rationale.
 
 ## The BackgroundService
 
@@ -225,7 +225,9 @@ Exceptions from the pipeline propagate out of `InvokeAsync`. The worker's outer 
 
 The example above logs and continues. That's the right call for a queue with retry and dead-letter semantics — the broker will redeliver after a visibility timeout, and after enough redeliveries, the message lands in the DLQ.
 
-If you want to retry inside the pipeline (for transient failures) rather than at the broker, add a retry middleware near the top of the chain:
+### Retry inside the pipeline
+
+For transient failures you want to handle inline rather than wait for the broker, add a retry middleware near the top of the chain:
 
 ```csharp
 internal sealed class RetryMiddleware(
@@ -261,13 +263,13 @@ Register with the constructor parameters:
 handler.Use<RetryMiddleware>(3, TimeSpan.FromMilliseconds(200));
 ```
 
-Wrap with an [error boundary](https://github.com/marklauter/plumber#error-handling) if you want every exception logged before it reaches the worker. Register the boundary first so it sees everything downstream throws.
+Wrap with an [error boundary](https://github.com/marklauter/plumber#error-handling) — a top-of-chain middleware that catches and logs everything below it — if you want every exception logged before it reaches the worker. Register the boundary first so it sees everything downstream throws.
 
 ## Testing
 
 The pipeline is testable independently of the worker. Both are wired by DI, so the middleware chain can be exercised directly without spinning up a real `BackgroundService`.
 
-For pipeline-only tests, use `WebApplicationFactory<Program>` if your host is a web app, `PlumberApplicationFactory` for standalone pipelines, or — for a worker host — build a minimal test host:
+For pipeline-only tests, use `WebApplicationFactory<Program>` if your host is a web app, [PlumberApplicationFactory](PlumberApplicationFactory) for standalone pipelines, or — for a worker host — build a minimal test host:
 
 ```csharp
 [Fact]
@@ -297,7 +299,7 @@ public async Task ValidMessageRunsToCompletionAsync()
 
 Worker-level tests — that the worker drains the source, that it exits on cancellation, that it logs and continues on exceptions — go in a separate test class with a fake `IMessageSource` that you can drive from the test.
 
-For the strategy overview, see [Testing](Testing). For the factory pattern, see [PlumberApplicationFactory](PlumberApplicationFactory).
+For the strategy overview, see [Testing](Testing). For the standalone factory pattern, see [PlumberApplicationFactory](PlumberApplicationFactory).
 
 ## Tested against
 

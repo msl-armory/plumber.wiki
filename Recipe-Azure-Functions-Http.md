@@ -1,10 +1,10 @@
 # Recipe: Azure Functions HTTP (isolated worker)
 
-This recipe wires Plumber to an Azure Function in the .NET isolated worker model, triggered by an HTTP request. The function receives an `HttpRequestData`, your pipeline produces an `HttpResponseData`, and the function returns it. The pipeline shape is `(HttpRequestData, HttpResponseData)`.
+An Azure Function in the .NET isolated worker model, triggered by an HTTP request, that receives an `HttpRequestData`, runs it through a Plumber pipeline, and returns an `HttpResponseData`. The pipeline shape is `(HttpRequestData, HttpResponseData)`.
 
-What makes this scenario interesting is the isolated worker's own DI host. Unlike the in-process model, the isolated worker runs your code in a separate .NET process with its own `IHostBuilder`. Plumber can either build its own DI container alongside the worker host, or — better — it can be registered as a singleton inside the worker's DI and reuse the host's services. This recipe leads with the host-mode approach.
+The interesting wrinkle is the isolated worker's own DI host. The isolated worker runs your code in a separate .NET process with its own `IHostBuilder`. Plumber can either build its own DI container alongside the worker host, or — preferred — register as a singleton inside the worker's DI and reuse the host's services. This recipe leads with the host-mode approach.
 
-Cold start matters here too: the worker process is recycled after periods of inactivity, and a Plumber handler held by DI lives for the lifetime of the worker process. Build it once, share it across every invocation.
+Cold start matters too. The worker process is recycled after periods of inactivity, and a Plumber handler held by DI lives for the lifetime of the worker process. Build it once, share it across every invocation.
 
 ## Project setup
 
@@ -16,11 +16,17 @@ dotnet new func --worker-runtime dotnetIsolated --name MyApi.Functions --target-
 cd MyApi.Functions
 ```
 
-Add Plumber. The template already pulls in `Microsoft.Azure.Functions.Worker`, `Microsoft.Azure.Functions.Worker.Sdk`, and `Microsoft.Azure.Functions.Worker.Extensions.Http`:
+Add Plumber:
 
 ```bash
 dotnet add package MSL.Plumber.Pipeline
 ```
+
+The template already pulls in:
+
+- `Microsoft.Azure.Functions.Worker`
+- `Microsoft.Azure.Functions.Worker.Sdk`
+- `Microsoft.Azure.Functions.Worker.Extensions.Http`
 
 A representative `MyApi.Functions.csproj`:
 
@@ -47,11 +53,14 @@ A representative `MyApi.Functions.csproj`:
 </Project>
 ```
 
-The template generated `host.json` and `local.settings.json` are unchanged.
+The template-generated `host.json` and `local.settings.json` are unchanged.
 
 ## The pipeline
 
-Two production patterns: build a standalone Plumber handler with its own DI, or build a host-mode handler that reuses the worker's DI. The host-mode option is the better fit because it lets every middleware see the same `IConfiguration`, `ILoggerFactory`, and registered services as the rest of your worker code.
+Two production patterns:
+
+- **Host-mode** (recommended) — register the handler as a singleton in the worker's DI so every middleware sees the same `IConfiguration`, `ILoggerFactory`, and registered services as the rest of your worker code.
+- **Standalone** — build a separate Plumber handler with its own DI when the pipeline is genuinely independent of the host.
 
 ### Host-mode pipeline (recommended)
 
@@ -79,7 +88,7 @@ The handler is created from the host's `IServiceProvider` via the `RequestHandle
 
 ### Standalone pipeline (alternative)
 
-If you'd rather isolate the pipeline's DI from the worker host's, fall back to `RequestHandlerBuilder`:
+To isolate the pipeline's DI from the worker host's, fall back to `RequestHandlerBuilder`:
 
 ```csharp
 internal static class Pipeline
@@ -101,15 +110,20 @@ internal static class Pipeline
 }
 ```
 
-This works, but you'll be duplicating service registrations between the worker host and the Plumber builder. Reach for it when the pipeline is genuinely independent of the host (for example, a queue-trigger Function whose pipeline you also want to run from a CLI test harness with its own DI).
+This works, at the cost of duplicating service registrations between the worker host and the Plumber builder. Reach for it when the pipeline is genuinely independent of the host — for example, a queue-trigger Function whose pipeline you also want to run from a CLI test harness with its own DI.
 
 ## Middleware
 
-Three illustrative middleware: an outer error boundary, a route extractor, and the greeting business logic. The fourth (authentication) is left as an exercise — the pattern is identical to the [API Gateway recipe](Recipe-Aws-Lambda-Api-Gateway).
+Four middleware:
+
+- `ErrorBoundaryMiddleware` — catches exceptions and produces a 500 response
+- `RouteExtractionMiddleware` — pulls path and method into `context.Data`
+- `AuthenticationMiddleware` — verifies a bearer JWT, short-circuits with 401
+- `GreetingMiddleware` — the terminal business logic
 
 ### ErrorBoundaryMiddleware
 
-Catch everything, log it, and produce a 500 response so the Functions host always returns something well-formed.
+Catches everything, logs it, and produces a 500 response so the Functions host always returns something well-formed.
 
 ```csharp
 using Microsoft.Azure.Functions.Worker.Http;
@@ -145,7 +159,7 @@ internal sealed class ErrorBoundaryMiddleware(
 
 ### RouteExtractionMiddleware
 
-Extract the path and method into `context.Data` so downstream middleware reads keyed values.
+Extracts the path and method into `context.Data` so downstream middleware reads keyed values.
 
 ```csharp
 using Microsoft.Azure.Functions.Worker.Http;
@@ -168,7 +182,7 @@ internal sealed class RouteExtractionMiddleware(
 
 ### AuthenticationMiddleware
 
-Short-circuit with a 401 if the bearer token is missing or invalid. The verifier is method-injected so it picks up the per-request scope.
+Short-circuits with a 401 when the bearer token is missing or invalid. The verifier is method-injected so it picks up the per-request scope.
 
 ```csharp
 using Microsoft.Azure.Functions.Worker.Http;
@@ -212,7 +226,7 @@ internal sealed class AuthenticationMiddleware(
 
 ### GreetingMiddleware
 
-The terminal business logic. By the time it runs, the path is in `context.Data` and the authenticated subject (when present) is too.
+The terminal business logic. By the time it runs, the path is in `context.Data` and the authenticated subject is too.
 
 ```csharp
 using Microsoft.Azure.Functions.Worker.Http;
@@ -254,7 +268,7 @@ internal sealed class GreetingMiddleware(
 
 ## The entry point
 
-The isolated worker has two pieces: the `Program.cs` that builds the host, and the `[Function]`-attributed method that gets the trigger. Plumber slots into both.
+Two pieces: a `Program.cs` that builds the host, and a `[Function]`-attributed method that handles the trigger. Plumber slots into both.
 
 ### Program.cs — register the handler as a singleton
 
@@ -281,7 +295,7 @@ builder.Services
 builder.Build().Run();
 ```
 
-`RequestHandler.Create<TReq, TRes>(serviceProvider)` is the host-mode factory — Plumber reuses the supplied provider rather than building its own. The handler does not own the provider; when the host shuts down, the worker disposes the provider, and the handler's disposal is a no-op.
+`RequestHandler.Create<TReq, TRes>(serviceProvider)` is the host-mode factory — Plumber reuses the supplied provider rather than building its own. The handler does not own the provider. When the host shuts down, the worker disposes the provider and the handler's disposal is a no-op.
 
 ### The Function class
 
@@ -308,7 +322,7 @@ public sealed class GreetingFunction(RequestHandler<HttpRequestData, HttpRespons
 }
 ```
 
-The `Route = "{*path}"` catch-all sends every request that hits this Function through Plumber; the route extraction middleware decides what to do with the path. If you'd rather use the standard `[HttpTrigger]` per-route routing, declare one Function per route and let each forward into a shared pipeline (or into separate pipelines per route).
+The `Route = "{*path}"` catch-all sends every request through Plumber; the route extraction middleware decides what to do with the path. To use standard `[HttpTrigger]` per-route routing instead, declare one Function per route and let each forward into a shared pipeline (or into separate pipelines per route).
 
 `FunctionContext.CancellationToken` is the worker's cancellation signal — flowing it through to `InvokeAsync` lets your middleware honour shutdown and per-invocation cancellation.
 
@@ -316,7 +330,7 @@ The `Route = "{*path}"` catch-all sends every request that hits this Function th
 
 The Plumber handler lives as a singleton in the worker's DI container. The worker process is long-lived — Functions hosts only recycle on idle timeout, deployment, or scale events — so the handler is built once and reused for every invocation on the same worker.
 
-Cold start cost in the host-mode setup:
+Cold-start cost in the host-mode setup:
 
 - The worker starts the host, which builds the DI container and resolves the singleton handler. Plumber wires up its component list at this point, but the actual middleware pipeline is built lazily on the first `InvokeAsync` call.
 - The first request after a cold start pays the lazy pipeline build (one expression-tree compile per class middleware). Subsequent requests are warm.
@@ -324,14 +338,16 @@ Cold start cost in the host-mode setup:
 Things that help:
 
 - Keep singleton constructors lightweight. Network calls in `IGreetingService`'s constructor add to cold-start latency on every container.
-- Use `[FunctionsStartup]` (or just lines in `Program.cs`) to eagerly resolve the handler if you want the lazy pipeline build to happen at startup rather than on the first request. `var _ = serviceProvider.GetRequiredService<RequestHandler<HttpRequestData, HttpResponseData>>();` followed by a noop `InvokeAsync` warms it.
-- Premium and Dedicated plans keep the worker resident, so cold starts are rare; on Consumption, every scale-out event pays it once.
+- Eagerly resolve the handler at startup to move the lazy pipeline build off the first request: `var _ = serviceProvider.GetRequiredService<RequestHandler<HttpRequestData, HttpResponseData>>();` followed by a noop `InvokeAsync` warms it.
+- Premium and Dedicated plans keep the worker resident, so cold starts are rare. On Consumption, every scale-out event pays it once.
 
 ## Error handling
 
-The `ErrorBoundaryMiddleware` catches every exception and produces a 500. Two finer-grained patterns:
+`ErrorBoundaryMiddleware` catches every exception and produces a 500. Two finer-grained patterns are worth knowing.
 
-**Distinguishing handler timeout from caller cancellation.** Pass a CancellationTokenSource linked to a per-request budget:
+### Distinguishing handler timeout from caller cancellation
+
+Pass a `CancellationTokenSource` linked to a per-request budget:
 
 ```csharp
 using var cts = CancellationTokenSource.CreateLinkedTokenSource(functionContext.CancellationToken);
@@ -353,11 +369,13 @@ builder.Services.AddSingleton(sp => Pipeline.Configure(
     RequestHandler.Create<HttpRequestData, HttpResponseData>(sp, TimeSpan.FromSeconds(30))));
 ```
 
-**Per-route validation.** Earlier middleware can short-circuit with a 400 by setting `context.Response` and returning without calling `next`.
+### Per-route validation
+
+Earlier middleware can short-circuit with a 400 by setting `context.Response` and returning without calling `next`.
 
 ## Testing the pipeline
 
-The Function class is a thin shim. The pipeline is testable via [PlumberApplicationFactory](PlumberApplicationFactory) — construct an `HttpRequestData` (the isolated worker has helpers for this in `Microsoft.Azure.Functions.Worker.Testing`, or fake one) and invoke the factory.
+The Function class is a thin shim. `PlumberApplicationFactory<TReq, TRes>` builds the real pipeline once and lets you swap selected services for stubs — construct an `HttpRequestData` (the isolated worker has helpers in `Microsoft.Azure.Functions.Worker.Testing`, or fake one) and invoke the factory. See [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory) for the full surface.
 
 ```csharp
 using Microsoft.Azure.Functions.Worker.Http;
@@ -391,9 +409,12 @@ public sealed class GreetingPipelineTests
 }
 ```
 
-Faking `HttpRequestData` is the only awkward bit — the type is abstract and tightly coupled to the worker context. Two options: use the helpers from `Microsoft.Azure.Functions.Worker.Testing` (still in preview at time of writing), or build a small `FakeHttpRequestData : HttpRequestData` in your test project that overrides the members you actually exercise. The pipeline itself is easy to test; the runtime types around it are the rough edge.
+Faking `HttpRequestData` is the awkward bit — the type is abstract and tightly coupled to the worker context. Two options:
 
-See [Testing](Testing) for the full strategy and [PlumberApplicationFactory](PlumberApplicationFactory) for the customization hooks.
+- Use the helpers from `Microsoft.Azure.Functions.Worker.Testing` (still in preview at time of writing).
+- Build a small `FakeHttpRequestData : HttpRequestData` in your test project that overrides the members you actually exercise.
+
+The pipeline itself is easy to test; the runtime types around it are the rough edge.
 
 ## Tested against
 

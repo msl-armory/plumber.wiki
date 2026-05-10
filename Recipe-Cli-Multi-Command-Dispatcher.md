@@ -1,18 +1,25 @@
 # Recipe: CLI Multi-Command Dispatcher
 
-A real CLI rarely has one job. `git` has dozens of subcommands. `dotnet` has more. `kubectl` has so many that the help text scrolls. Each subcommand does its own thing, but they all reach for the same handful of services: a logger, a database connection, an HTTP client, a configuration root.
+A `git`-style CLI called `mytool` with three subcommands — `sync`, `export`, and `cleanup` — each driven by its own Plumber pipeline. Three pipelines share one service container, one configuration root, one logger, and one cancellation flow.
 
-This recipe builds a small, `git`-style CLI with three subcommands — `sync`, `export`, and `cleanup` — each driven by its own Plumber pipeline. The point is to show *why* dependency injection earns its keep when you have more than one command. Every subcommand gets the same scoped `DbContext` per invocation, the same logger with the command name on the scope, the same cancellation flow when the user presses Ctrl-C. None of that has to be threaded through by hand.
+The point of the recipe is to show *why* dependency injection earns its keep when a CLI grows past one command. Every subcommand picks up the same scoped `DbContext` per invocation, the same logger with the command name on the scope, the same Ctrl-C cancellation through every middleware. None of it is threaded by hand.
+
+Real CLIs hit this shape early. `git` has dozens of subcommands. `dotnet` has more. `kubectl` has so many the help text scrolls. Each subcommand does its own thing, but they all reach for the same handful of services.
 
 ## What we're building
 
-A CLI called `mytool` with three commands:
+Three commands:
 
 - `mytool sync` — fetches records from an external HTTP API and writes them to a local SQLite database.
 - `mytool export` — reads records from the database and writes a JSON file to disk.
 - `mytool cleanup` — deletes records older than a configured number of days.
 
-Three subcommands, three pipelines, one shared service container. Configuration loads once. The HTTP client lifetime is owned by `IHttpClientFactory`. Each invocation gets its own DI scope, so each invocation gets a fresh `DbContext`. Ctrl-C cancels whatever's in flight, and the cancellation token reaches every middleware.
+Three subcommands, three pipelines, one shared service container.
+
+- Configuration loads once.
+- The HTTP client lifetime is owned by `IHttpClientFactory`.
+- Each invocation gets its own DI scope, so each invocation gets a fresh `DbContext`.
+- Ctrl-C cancels whatever's in flight, and the cancellation token reaches every middleware.
 
 ## Project setup
 
@@ -112,7 +119,7 @@ internal record RecordDto(string Id, string Payload);
 
 ## Pipelines: one shared builder, three configurations
 
-Here's the centerpiece. The `Pipelines` static class builds one shared `RequestHandlerBuilder` recipe per command. The shared parts — configuration sources, logging, `DbContext`, typed HTTP client — live in a helper that every builder calls. The pipeline-specific middleware list goes in each command's `Configure` method.
+The centerpiece. `Pipelines` builds one shared `RequestHandlerBuilder` recipe per command. Shared parts — configuration sources, logging, `DbContext`, typed HTTP client — live in a helper that every builder calls. The pipeline-specific middleware list goes in each command's `Configure` method.
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -259,7 +266,9 @@ internal sealed class LoggingMiddleware<TRequest, TResponse>(
 
 `ILogger<T>` is a singleton, so constructor injection is the right place for it. The middleware itself is constructed once at registration and reused for every invocation, which matches the singleton lifetime of the logger. Generic over `(TRequest, TResponse)` means one definition serves all three pipelines.
 
-The `SyncMiddleware` calls the typed HTTP client and writes results to the database. Both dependencies are method-injected because both have lifetimes that need a fresh resolution per request — `MyDbContext` is scoped, and `ApiClient` (registered via `AddHttpClient<T>`) is transient with a pooled handler underneath.
+### SyncMiddleware
+
+`SyncMiddleware` calls the typed HTTP client and writes results to the database. Both dependencies are method-injected because both have lifetimes that need a fresh resolution per request — `MyDbContext` is scoped, and `ApiClient` (registered via `AddHttpClient<T>`) is transient with a pooled handler underneath.
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -308,6 +317,8 @@ internal sealed class SyncMiddleware(RequestMiddleware<SyncRequest, Unit> next)
 }
 ```
 
+### ExportMiddleware
+
 `ExportMiddleware` reads from the database and writes JSON to a file:
 
 ```csharp
@@ -340,7 +351,9 @@ internal sealed class ExportMiddleware(RequestMiddleware<ExportRequest, Unit> ne
 }
 ```
 
-`CleanupMiddleware` runs a delete query against the database. Notice that `IOptions<CleanupOptions>` is method-injected too, so the registered options instance reaches the middleware on every invocation:
+### CleanupMiddleware
+
+`CleanupMiddleware` runs a delete query against the database. `IOptions<CleanupOptions>` is method-injected too, so the registered options instance reaches the middleware on every invocation:
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -375,17 +388,43 @@ internal sealed class CleanupMiddleware(RequestMiddleware<CleanupRequest, Unit> 
 
 ## Why DI matters here
 
-Stop and look at what's happening across the three pipelines:
+Four payoffs across the three pipelines:
 
-**A fresh `DbContext` per invocation, automatically.** EF Core's `AddDbContext` registers `MyDbContext` as scoped. Plumber creates a new DI scope on every `InvokeAsync` call. Method injection on `InvokeAsync` resolves `MyDbContext` from that scope. Run the sync command twice in the same process and each call sees a clean `DbContext` with no leaked tracking state — without writing a single `using` block.
+- **Fresh `DbContext` per invocation, automatically.** Scoped registration plus a per-invocation DI scope.
+- **HTTP client lifetime managed by the framework.** `IHttpClientFactory` owns the handler pool.
+- **Configuration loaded once and shared.** Every middleware reads from one `IConfiguration`.
+- **Cancellation flows uniformly.** Ctrl-C reaches every middleware, EF call, and HTTP request.
+- **Structured logging with the command name on the scope.** One generic middleware serves all three pipelines.
 
-**HTTP client lifetime managed by the framework.** `AddHttpClient<ApiClient>` registers `ApiClient` as transient and hands the underlying `HttpMessageHandler` pool to `IHttpClientFactory`. The handler gets recycled on a schedule, the pooled connections get reused across invocations, and the DNS-pinning bug that bites every hand-rolled `HttpClient` is solved. You picked it up by writing one line.
+Each is unpacked below.
 
-**Configuration loaded once and shared.** `AddJsonFile`, `AddEnvironmentVariables`, and the implicit `AddCommandLine` each run once during `Build()`. The resulting `IConfiguration` is registered with the service provider so any middleware can pull options from it. Override the API URL with `MYTOOL_Api__BaseUrl=...` and every command sees it.
+### Fresh `DbContext` per invocation, automatically
 
-**Cancellation flows through every middleware uniformly.** Ctrl-C trips the `CancellationTokenSource` in `Program.Main`, which gets passed to `InvokeAsync`, which becomes `context.CancellationToken` inside every middleware. EF Core, `HttpClient`, and `JsonSerializer` all accept the token. The cancel propagates without anyone wiring it up.
+EF Core's `AddDbContext` registers `MyDbContext` as scoped. Plumber creates a new DI scope on every `InvokeAsync` call. Method injection on `InvokeAsync` resolves `MyDbContext` from that scope.
 
-**Structured logging with the command name on the scope.** `LoggingMiddleware` opens a `BeginScope` with the request type's name and the per-request `Id`. Every log line emitted downstream gets that scope automatically. The same middleware works for all three pipelines because it's generic.
+Run the sync command twice in the same process and each call sees a clean `DbContext` with no leaked tracking state — without writing a single `using` block.
+
+### HTTP client lifetime managed by the framework
+
+`AddHttpClient<ApiClient>` registers `ApiClient` as transient and hands the underlying `HttpMessageHandler` pool to `IHttpClientFactory`. The handler gets recycled on a schedule. The pooled connections get reused across invocations. The DNS-pinning bug that bites every hand-rolled `HttpClient` is solved.
+
+You picked it up by writing one line.
+
+### Configuration loaded once and shared
+
+`AddJsonFile`, `AddEnvironmentVariables`, and the implicit `AddCommandLine` each run once during `Build()`. The resulting `IConfiguration` is registered with the service provider so any middleware can pull options from it.
+
+Override the API URL with `MYTOOL_Api__BaseUrl=...` and every command sees it.
+
+### Cancellation flows through every middleware uniformly
+
+Ctrl-C trips the `CancellationTokenSource` in `Program.Main`, which gets passed to `InvokeAsync`, which becomes `context.CancellationToken` inside every middleware. EF Core, `HttpClient`, and `JsonSerializer` all accept the token. The cancel propagates without anyone wiring it up.
+
+### Structured logging with the command name on the scope
+
+`LoggingMiddleware` opens a `BeginScope` with the request type's name and the per-request `Id`. Every log line emitted downstream gets that scope automatically. The same middleware works for all three pipelines because it's generic.
+
+### The point
 
 Every one of those would be possible without DI. Each would also be a place to forget something. The pipeline shape gives you somewhere to register the wiring once and forget about it — and DI gives you a way to share that wiring across pipelines that would otherwise have nothing in common.
 
@@ -468,7 +507,9 @@ handler.Use(async (context, next) =>
 });
 ```
 
-This works. It also forces every middleware to either care about every command or guard with type checks. The pipeline becomes a router and the middleware become subroutines, which is a pattern MediatR fits better than Plumber. Plumber's strength is composing the steps that handle *one* request shape; when you have three request shapes, three pipelines is usually the cleaner read. The shared builder helper keeps the duplication down to "which middleware do you want."
+This works. It also forces every middleware to either care about every command or guard with type checks. The pipeline becomes a router and the middleware become subroutines, which is a pattern MediatR fits better than Plumber.
+
+Plumber's strength is composing the steps that handle *one* request shape. When you have three request shapes, three pipelines is usually the cleaner read. The shared builder helper keeps the duplication down to "which middleware do you want."
 
 ## Testing
 
@@ -510,7 +551,7 @@ public sealed class SyncPipelineTests
 }
 ```
 
-Expose `SharedBuilder<TRequest>` (or a per-command flavor of it) as `internal` if your test project has `InternalsVisibleTo`, and the test reuses the production wiring directly. Full guidance lives in [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory).
+Expose `SharedBuilder<TRequest>` (or a per-command flavor of it) as `internal` if your test project has `InternalsVisibleTo`, and the test reuses the production wiring directly. Full guidance lives in [Testing](Testing) — strategy, fixtures, and helpers — and [PlumberApplicationFactory](PlumberApplicationFactory) — the test factory's full surface.
 
 ## Tested against
 

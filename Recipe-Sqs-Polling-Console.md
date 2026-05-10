@@ -1,11 +1,11 @@
 # Recipe: SQS polling console
 
-This recipe wires Plumber to a long-running console application that polls an Amazon SQS queue and dispatches each message through a pipeline. There is no Lambda runtime here — your process owns the loop, the receive call, the visibility timeout, and the delete-on-success step. The pipeline shape is `(QueueMessage, Unit)`, where `QueueMessage` is a small record carrying the SQS message and the receipt handle.
+A long-running console application that polls an Amazon SQS queue and dispatches each message through a Plumber pipeline. No Lambda runtime — the process owns the loop, the receive call, the visibility timeout, and the delete-on-success step. The pipeline shape is `(QueueMessage, Unit)`, where `QueueMessage` is a record carrying the SQS message and the receipt handle.
 
-What makes this scenario interesting is **lifecycle ownership**. The Lambda recipes lean on AWS to handle batching, scaling, and shutdown; the polling console does all of that itself. Three concerns dominate:
+The interesting wrinkle is **lifecycle ownership**. The Lambda recipes lean on AWS to handle batching, scaling, and shutdown; the polling console does all of that itself. Three concerns dominate:
 
 1. **Graceful shutdown.** Ctrl+C and SIGTERM should drain the in-flight message, stop the receive loop, and exit cleanly. A `CancellationTokenSource` linked to `Console.CancelKeyPress` and `AppDomain.ProcessExit` is the standard pattern.
-2. **Receipt handle handling.** A successful message gets deleted; a failed message is left in the queue so SQS's visibility timeout puts it back in the available pool. The pipeline's job is to signal success or failure; the loop's job is to act on that signal.
+2. **Receipt handle handling.** A successful message gets deleted; a failed message is left in the queue so SQS's visibility timeout puts it back in the available pool. The pipeline signals success or failure; the loop acts on that signal.
 3. **Long polling.** `WaitTimeSeconds = 20` on `ReceiveMessage` collapses the request rate when the queue is idle and removes the need for a sleep loop.
 
 ## Project setup
@@ -17,13 +17,19 @@ dotnet new console --name MyQueue.Worker --framework net10.0
 cd MyQueue.Worker
 ```
 
-Add the SQS SDK and Plumber. The hosting reference is optional — reach for it when you want `IHostedService` lifetime management, structured logging configured the same way as ASP.NET projects, and a graceful-shutdown signal the host wires up for you.
+Add the SQS SDK and Plumber:
 
 ```bash
 dotnet add package AWSSDK.SQS
 dotnet add package MSL.Plumber.Pipeline
 dotnet add package Microsoft.Extensions.Hosting
 ```
+
+The `Microsoft.Extensions.Hosting` reference is optional. Reach for it when you want:
+
+- `IHostedService` lifetime management
+- Structured logging configured the same way as ASP.NET projects
+- A graceful-shutdown signal the host wires up for you
 
 A representative `MyQueue.Worker.csproj`:
 
@@ -45,7 +51,7 @@ A representative `MyQueue.Worker.csproj`:
 
 ## The pipeline
 
-The request type is a record carrying the SQS message and its receipt handle. Bundling them keeps the message body and the acknowledgement token together as the pipeline traverses middleware.
+The request type bundles the SQS message and its receipt handle into a single record. Bundling keeps the message body and the acknowledgement token together as the pipeline traverses middleware.
 
 ```csharp
 namespace MyQueue.Worker;
@@ -90,15 +96,19 @@ internal static class Pipeline
 }
 ```
 
-`Unit` is the response type because a successful run produces no value — the loop deletes the message on success and the pipeline doesn't need to return anything to express that. Failure is signalled by a thrown exception that propagates out of `InvokeAsync`.
+`Unit` is the response type because a successful run produces no value — the loop deletes the message on success and the pipeline has nothing to return. Failure is signalled by a thrown exception that propagates out of `InvokeAsync`.
 
 ## Middleware
 
-Three middleware: structured logging around the message, body parsing into a typed value, and the actual work.
+Three middleware:
+
+- `MessageLoggingMiddleware` — symmetric logging around the message
+- `ParseMiddleware` — body deserialization into a typed value
+- `ProcessMiddleware` — the terminal business logic
 
 ### MessageLoggingMiddleware
 
-Symmetric pre/post logging. Outer middleware sees the elapsed time even when inner middleware throw.
+Symmetric pre/post logging. The outer middleware sees the elapsed time even when inner middleware throw.
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -135,11 +145,11 @@ internal sealed class MessageLoggingMiddleware(
 }
 ```
 
-`OperationCanceledException` is excluded from the catch because cancellation during shutdown is an expected control flow signal, not a failure.
+`OperationCanceledException` is excluded from the catch because cancellation during shutdown is an expected control-flow signal, not a failure.
 
 ### ParseMiddleware
 
-Deserialize the message body into a typed `Order` and stash it in `context.Data`. A parse failure short-circuits the pipeline by throwing — the outer loop will then leave the message in-queue for SQS to retry until it hits the redrive policy.
+Deserializes the message body into a typed `Order` and stashes it in `context.Data`. A parse failure throws — the outer loop then leaves the message in-queue for SQS to retry until it hits the redrive policy.
 
 ```csharp
 using System.Text.Json;
@@ -200,7 +210,7 @@ internal sealed class OrderProcessor : IOrderProcessor
 
 ## The entry point
 
-The polling loop is the heart of this recipe. Build the handler once, register graceful-shutdown signals, and drive `ReceiveMessageAsync` in a loop until the cancellation token fires.
+Build the handler once, register graceful-shutdown signals, and drive `ReceiveMessageAsync` in a loop until the cancellation token fires.
 
 ```csharp
 using Amazon.SQS;
@@ -292,17 +302,19 @@ static async Task PollAsync(
 
 A few details worth calling out:
 
-- **`Console.CancelKeyPress` sets `e.Cancel = true`**. With that flag in place the loop gets to drain; leaving it `false` lets the runtime kill the process the moment the user presses Ctrl+C.
+- **`Console.CancelKeyPress` sets `e.Cancel = true`**. With that flag in place the loop gets to drain. Leaving it `false` lets the runtime kill the process the moment the user presses Ctrl+C.
 - **`AppDomain.ProcessExit`** covers SIGTERM (Linux container shutdown). On Windows it fires for a clean process exit; on Linux containers it's the signal Kubernetes sends during pod termination.
-- **`CancellationToken` flows through everything**: the receive call, the pipeline invocation, and the delete call. A cancelled receive returns immediately; a cancelled `InvokeAsync` throws `OperationCanceledException` (or `TimeoutException` if the handler-wide timeout fired first); a cancelled delete just stops trying.
-- **`MaxNumberOfMessages = 10`** is the SQS hard cap per receive call. Process them sequentially in the loop above; if your processor is I/O-bound, swap the `foreach` for `Parallel.ForEachAsync` or push messages onto a `Channel` consumed by a worker pool.
-- **`VisibilityTimeout = 60`** is shorter than the default 30 seconds in many configurations; tune it to a value comfortably greater than your slowest message processing time. If a message takes longer than the visibility timeout, SQS will redeliver it while you're still working — then the delete call after success runs against an already-deleted receipt handle and returns an error.
+- **`CancellationToken` flows through everything** — the receive call, the pipeline invocation, and the delete call. A cancelled receive returns immediately; a cancelled `InvokeAsync` throws `OperationCanceledException` (or `TimeoutException` if the handler-wide timeout fired first); a cancelled delete just stops trying.
+- **`MaxNumberOfMessages = 10`** is the SQS hard cap per receive call. Process them sequentially in the loop above. For I/O-bound processors, swap the `foreach` for `Parallel.ForEachAsync` or push messages onto a `Channel` consumed by a worker pool.
+- **`VisibilityTimeout = 60`** is longer than the default 30 seconds in many configurations. Tune it to a value comfortably greater than your slowest message processing time. If a message takes longer than the visibility timeout, SQS will redeliver it while you're still working — then the delete call after success runs against an already-deleted receipt handle and returns an error.
 
 ## Cold-start and lifetime considerations
 
 This is a long-running process; "cold start" means application startup. Build the handler once at process start and keep it for the whole process lifetime. The `using var handler = Pipeline.Build(args)` line above does exactly that.
 
-If you'd rather embed the polling loop in `IHostedService` (so logging, configuration, and graceful shutdown are handled by the generic host instead of by hand), the shape is:
+### IHostedService variant
+
+To embed the polling loop in `IHostedService` (so logging, configuration, and graceful shutdown are handled by the generic host instead of by hand), the shape is:
 
 ```csharp
 using Microsoft.Extensions.Hosting;
@@ -323,19 +335,25 @@ The host approach gives you graceful shutdown for free: the host signals the `st
 
 ## Error handling and visibility timeout
 
-The pattern in the loop is simple: success → delete; failure → leave it. SQS's visibility timeout puts the message back in the available pool after the timeout expires, and the message gets re-delivered. After `maxReceiveCount` attempts, the redrive policy moves it to the dead-letter queue.
+The loop pattern is simple: success deletes the message; failure leaves it. SQS's visibility timeout puts the message back in the available pool after the timeout expires, and the message gets re-delivered. After `maxReceiveCount` attempts, the redrive policy moves it to the dead-letter queue.
 
-Three patterns layered on top:
+Three patterns layered on top.
 
-**Skip-on-parse-error.** A message that will always fail to parse is better dropped than retried — set `context.Response = default(Unit)` in `ParseMiddleware`'s `catch`, log the bad payload, and let the loop delete the message. This is "fail forward into a side log."
+### Skip on parse error
 
-**Retry within the message.** Some failures are transient (network blips, throttling). Wrap `processor.ProcessAsync` in a retry middleware (Polly's `ResiliencePipeline`, or hand-rolled) so transient failures resolve before the message is acknowledged or returned to the queue. The middleware sits between `ParseMiddleware` and `ProcessMiddleware`.
+A message that will always fail to parse is better dropped than retried. Set `context.Response = default(Unit)` in `ParseMiddleware`'s `catch`, log the bad payload, and let the loop delete the message. This is "fail forward into a side log."
 
-**Visibility-timeout extension.** If a message takes longer than the configured visibility timeout, call `ChangeMessageVisibilityAsync` from a heartbeat task that runs alongside the pipeline invocation. The heartbeat is outside Plumber's purview; spawn it from the loop and link its cancellation to the pipeline's completion.
+### Retry within the message
+
+Some failures are transient (network blips, throttling). Wrap `processor.ProcessAsync` in a retry middleware (Polly's `ResiliencePipeline`, or hand-rolled) so transient failures resolve before the message is acknowledged or returned to the queue. The middleware sits between `ParseMiddleware` and `ProcessMiddleware`.
+
+### Visibility-timeout extension
+
+If a message takes longer than the configured visibility timeout, call `ChangeMessageVisibilityAsync` from a heartbeat task that runs alongside the pipeline invocation. The heartbeat is outside Plumber's purview; spawn it from the loop and link its cancellation to the pipeline's completion.
 
 ## Testing the pipeline
 
-Test the pipeline with [PlumberApplicationFactory](PlumberApplicationFactory). The polling loop itself is testable separately — fake the `IAmazonSQS` and assert on receive/delete calls.
+`PlumberApplicationFactory<TReq, TRes>` builds the real pipeline once and lets you swap selected services for stubs. The polling loop itself is testable separately — fake the `IAmazonSQS` and assert on receive/delete calls. See [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory) for the full surface.
 
 ```csharp
 using Plumber.Testing;
@@ -378,8 +396,6 @@ public sealed class PipelineTests
     }
 }
 ```
-
-See [Testing](Testing) for the full strategy and [PlumberApplicationFactory](PlumberApplicationFactory) for the customization hooks.
 
 ## Tested against
 

@@ -1,14 +1,14 @@
 # ASP.NET Core Host Integration
 
-This is the v3 flagship use case. You have an ASP.NET Core app — minimal API, MVC, gRPC, doesn't matter — and you've decided that some piece of work inside it deserves its own pipeline. A webhook endpoint that needs to validate a signature, parse a payload, dispatch to a workflow, and write to two stores. A scheduled job that fans out to a handful of services. An internal API endpoint with five steps that each want their own logger and their own scope. The host already owns DI, configuration, and logging; Plumber should reuse all of it.
+A typed pipeline that lives inside an existing ASP.NET Core host and reuses the host's DI, configuration, and logging. The endpoint receives a request, hands it to a `RequestHandler<TReq, TRes>` registered as a singleton in `builder.Services`, and the handler runs the request through middleware that resolve services from the host's container.
 
-This recipe shows how.
+This is the v3 flagship use case. The work is something like a webhook endpoint that needs to validate a signature, parse a payload, dispatch to a workflow, and write to two stores. Or a scheduled job that fans out to a handful of services. Or an internal API endpoint with five steps that each want their own logger and their own scope. The host already owns DI; Plumber rides along.
 
 ## When this recipe applies
 
 Reach for host-mode integration when:
 
-- The work is *not* HTTP request handling (or it's HTTP handling that's complex enough to warrant its own composable chain).
+- The work is *not* HTTP request handling (or it's HTTP handling complex enough to warrant its own composable chain).
 - You already have an ASP.NET Core host with services registered, a configuration root, and logging set up.
 - You want each step in the pipeline to be a small, testable unit with access to the same DI container the rest of your app uses.
 - You'd rather have one DI graph than two.
@@ -16,6 +16,8 @@ Reach for host-mode integration when:
 The standalone `RequestHandlerBuilder<TReq, TRes>.Build()` path is the right call when you have *no* host — a Lambda function, a queue-polling console app, a CLI tool. Inside an ASP.NET Core app, building a second DI container next to the host's is wasted work. Host-mode lets the handler share the host's `IServiceProvider`.
 
 ## Why host-mode
+
+One DI graph for the whole app. `IMyService` is registered exactly once, in `builder.Services`, and any other part of the app that wants it gets the same registration. The handler, the controllers, the middleware, the hosted services — all reading from the same container.
 
 The two paths produce a `RequestHandler<TRequest, TResponse>` with the same surface. The difference is who owns the `IServiceProvider`.
 
@@ -36,8 +38,6 @@ var handler = RequestHandler
 ```
 
 In standalone mode the handler is `using`-disposed and the service provider it built dies with it. In host-mode the handler holds a reference to the host's provider but does not own it — `Dispose` on the handler does not touch the provider. The host's lifetime governs the provider; Plumber rides along.
-
-A side benefit: `IMyService` is registered exactly once, in `builder.Services`, and any other part of the app that wants it gets the same registration.
 
 ## Project setup
 
@@ -117,11 +117,17 @@ builder.Services.AddSingleton(sp =>
 var app = builder.Build();
 ```
 
-Why singleton? The handler is reusable. It compiles its middleware dispatch once (expression trees, see [Advanced](Advanced)) and reuses that compiled delegate for every invocation. Each call to `InvokeAsync` creates its own DI scope from the host's `IServiceScopeFactory`, so per-request services are fresh on every call — the singleton handler holds only registration-time state.
+### Why singleton
+
+The handler is reusable. It compiles its middleware dispatch once (expression trees, see [Advanced](Advanced) for the codegen details) and reuses that compiled delegate for every invocation.
+
+Each call to `InvokeAsync` creates its own DI scope from the host's `IServiceScopeFactory`, so per-request services are fresh on every call. The singleton handler holds only registration-time state.
 
 Registering the handler as scoped or transient would defeat the point. You'd rebuild the same compiled pipeline on every HTTP request and pay the registration cost over and over.
 
-A small ergonomic improvement: wrap the registration in an extension method so Program.cs stays clean.
+### Cleaning up Program.cs
+
+A small ergonomic improvement: wrap the registration in an extension method.
 
 ```csharp
 internal static class PipelineRegistration
@@ -193,11 +199,13 @@ Practically:
 - In production, the handler is a singleton and the host runs the show. Wrapping it in `using` would dispose it after the first call, and subsequent calls would throw `ObjectDisposedException`. Let the DI container handle its lifetime.
 - In tests, you can wrap a host-mode handler in `using` if you want explicit cleanup. The provider it points at is unaffected — only the handler itself is marked disposed.
 
-The standalone path is different: `using var handler = builder.Build()` is mandatory there because Plumber owns the provider and disposing the handler is the only thing that disposes the provider. Mixing the two patterns gets confusing; the rule of thumb is *match disposal to ownership*. Owns the provider, dispose it. Doesn't own it, leave it alone.
+The standalone path is different. `using var handler = builder.Build()` is mandatory there because Plumber owns the provider and disposing the handler is the only thing that disposes the provider.
+
+The rule of thumb is *match disposal to ownership*. Owns the provider, dispose it. Doesn't own it, leave it alone.
 
 ## TimeProvider
 
-`RequestHandler.Create(IServiceProvider)` resolves `TimeProvider` from the provider if one is registered, otherwise falls back to `TimeProvider.System`. The host normally registers `TimeProvider.System` for you (it's the default in `Microsoft.Extensions.Hosting`); to swap in a fake clock for tests, register `FakeTimeProvider` in the host's `Services` before calling `builder.Build()`:
+`RequestHandler.Create(IServiceProvider)` resolves `TimeProvider` from the provider if one is registered, otherwise falls back to `TimeProvider.System`. The host normally registers `TimeProvider.System` for you (it's the default in `Microsoft.Extensions.Hosting`). To swap in a fake clock for tests, register `FakeTimeProvider` in the host's `Services` before calling `builder.Build()`:
 
 ```csharp
 // in a test setup
@@ -208,9 +216,11 @@ Plumber's `Elapsed` clock and any timeout you configure on the handler will read
 
 ## Sharing services
 
-Anything in the host's DI is available to Plumber middleware. The two injection styles map to the two service-lifetime categories:
+Anything in the host's DI is available to Plumber middleware. The two injection styles map to the two service-lifetime categories.
 
-**Constructor injection** for singletons. Plumber constructs each middleware once at registration time, so constructor parameters are resolved from the root provider. Things that are safe to capture across all requests live here: `ILogger<T>`, `TimeProvider`, options instances, factories.
+### Constructor injection for singletons
+
+Plumber constructs each middleware once at registration time, so constructor parameters are resolved from the root provider. Things that are safe to capture across all requests live here: `ILogger<T>`, `TimeProvider`, options instances, factories.
 
 ```csharp
 internal sealed class EnrichmentMiddleware(
@@ -226,7 +236,9 @@ internal sealed class EnrichmentMiddleware(
 }
 ```
 
-**Method injection** for scoped or transient services. The first parameter on `InvokeAsync` is the context; everything after that is resolved from the per-request scope on every call. This is the safe place for `DbContext`, `HttpClient` (when registered via `IHttpClientFactory`), and anything that should not be shared across requests.
+### Method injection for scoped or transient services
+
+The first parameter on `InvokeAsync` is the context. Everything after that is resolved from the per-request scope on every call. This is the safe place for `DbContext`, `HttpClient` (when registered via `IHttpClientFactory`), and anything that should not be shared across requests.
 
 ```csharp
 internal sealed class DispatchMiddleware(
@@ -310,7 +322,7 @@ public sealed class ProcessingPipelineTests : IClassFixture<WebApplicationFactor
 
 Two complementary test styles. Resolving the handler directly from `factory.Services` lets you hit the pipeline without going through Kestrel — fast, deterministic, easy to assert against typed responses. `factory.CreateClient()` wraps the whole stack and is the right shape for testing the endpoint, status codes, and content negotiation.
 
-For more on factory-based testing of standalone pipelines, see [PlumberApplicationFactory](PlumberApplicationFactory). For the general testing strategy — direct invocation vs factory — see [Testing](Testing).
+For more on factory-based testing of standalone pipelines, see [PlumberApplicationFactory](PlumberApplicationFactory) — a test-host equivalent that wraps a standalone builder. For the general testing strategy of direct invocation vs factory, see [Testing](Testing).
 
 ## Tested against
 

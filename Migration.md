@@ -1,14 +1,16 @@
 # Migration
 
-This page documents major-version migrations for Plumber. Sections are appended as new majors ship; older sections stay for historical reference. The current section covers the v2.x to v3.x jump; future migrations will be appended below it.
+Major-version migrations for Plumber. Sections are appended as new majors ship; older sections stay for historical reference.
 
 ## v2.x to v3.x
 
-v3 reshapes the public API around concrete types and explicit configuration, modernizes the dispatch path (expression-tree compiled), and makes timeout exceptions distinguishable from caller cancellation. The migrations below cover the common cases.
+v3 reshapes the public API around concrete types and explicit configuration, modernizes the dispatch path (expression-tree compiled), and makes timeout exceptions distinguishable from caller cancellation.
+
+The migrations below cover the common cases.
 
 ### Interfaces removed
 
-Both `IRequestHandlerBuilder<TRequest, TResponse>` and `IRequestHandler<TRequest, TResponse>` are gone in v3. Type your variables and parameters with the concrete classes instead.
+`IRequestHandlerBuilder<TRequest, TResponse>` and `IRequestHandler<TRequest, TResponse>` are gone. Type your variables and parameters with the concrete classes instead.
 
 ```csharp
 // v2
@@ -24,7 +26,7 @@ RequestHandler<MyReq, MyRes> handler = builder.Build();
 
 ### `Void` to `Unit`
 
-The no-response type was renamed. `Unit` is a `readonly record struct` borrowed from F# and Haskell; it lets pipelines with no meaningful response stay typed uniformly as `RequestHandler<TRequest, TResponse>`.
+The no-response type was renamed.
 
 ```csharp
 // v2
@@ -36,9 +38,11 @@ RequestHandlerBuilder.Create<SqsEvent, Void>();
 RequestHandlerBuilder.Create<SqsEvent, Unit>();
 ```
 
+`Unit` is a `readonly record struct` borrowed from F# and Haskell. It lets pipelines with no meaningful response stay typed uniformly as `RequestHandler<TRequest, TResponse>`.
+
 ### Configuration is no longer auto-loaded
 
-v2 implicitly added `appsettings.json`, environment variables, and user secrets. v3 makes configuration opt-in — the only thing appended automatically is `args` (via `AddCommandLine`, last so it always wins).
+v3 makes configuration opt-in. The only thing appended automatically is `args` (via `AddCommandLine`, last so it always wins).
 
 ```csharp
 // v2 — implicit
@@ -56,7 +60,7 @@ var builder = RequestHandlerBuilder.Create<TReq, TRes>(args)
     .AddDefaultConfigurationSources();
 ```
 
-`AddDefaultConfigurationSources()` excludes user secrets — call `AddUserSecrets<T>()` explicitly with a type from your assembly when you want them.
+v2 implicitly added `appsettings.json`, environment variables, and user secrets. `AddDefaultConfigurationSources()` excludes user secrets — call `AddUserSecrets<T>()` explicitly with a type from your assembly when you want them.
 
 ### `Services` and `Configuration` properties to callbacks
 
@@ -81,7 +85,9 @@ var builder = RequestHandlerBuilder.Create<TReq, TRes>()
 
 ### Use method injection on `InvokeAsync` for scoped or transient services
 
-v2 let you inject anything into a middleware constructor. v3 still does, but the constructor parameters are resolved from the **root** provider, and the middleware itself is constructed **once** at registration time. For scoped or transient services (such as `DbContext` or `HttpClient`), use method injection on `InvokeAsync` — those parameters are resolved from the per-request scope on every invocation.
+Middleware constructor parameters are now resolved from the **root** provider, and the middleware itself is constructed **once** at registration time.
+
+For scoped or transient services (such as `DbContext` or `HttpClient`), use method injection on `InvokeAsync` — those parameters are resolved from the per-request scope on every invocation.
 
 ```csharp
 // v2 — DbContext was captured in the singleton middleware
@@ -111,11 +117,13 @@ internal sealed class SaveMiddleware(RequestMiddleware<TReq, TRes> next)
 }
 ```
 
-Constructor injection remains the right choice for genuinely-singleton dependencies — `ILogger<T>`, `TimeProvider`, an options instance bound from configuration. See [Middleware](Middleware) for the full lifetime story.
+Constructor injection remains the right choice for genuinely-singleton dependencies — `ILogger<T>`, `TimeProvider`, an options instance bound from configuration. The class is constructed once at registration time and reused; the captured dependency is shared across all requests, which matches the singleton lifetime. See [Middleware](Middleware) for the full lifetime story.
 
 ### Timeout exceptions are distinguishable
 
-v2 surfaced both handler timeouts and caller cancellation as `OperationCanceledException`. v3 throws `TimeoutException` for handler timeouts and `OperationCanceledException` for caller cancellation. If both fire, caller cancellation wins. Update any catch clauses that distinguished them by message.
+v3 throws `TimeoutException` for handler timeouts and `OperationCanceledException` for caller cancellation. If both fire, caller cancellation wins.
+
+Update any catch clauses that distinguished them by message.
 
 ```csharp
 // v2
@@ -130,6 +138,8 @@ catch (OperationCanceledException ex)
 catch (TimeoutException) { /* handler timeout */ }
 catch (OperationCanceledException) { /* caller cancellation */ }
 ```
+
+v2 surfaced both cases as `OperationCanceledException`, so callers had to inspect the message to tell them apart.
 
 ### Handler is `IDisposable`
 
@@ -158,4 +168,3 @@ Future major-version migrations will be appended below as new sections; v2 to v3
 - [Concepts](Concepts)
 - [Building a pipeline](Building-A-Pipeline)
 - [Middleware](Middleware)
-- [API cheat sheet](API-Cheat-Sheet)

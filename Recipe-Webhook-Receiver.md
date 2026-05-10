@@ -2,7 +2,7 @@
 
 A minimal API endpoint that receives a webhook (Stripe, GitHub, Slack, Shopify, your own internal one), validates the signature, parses the payload, dispatches to a workflow, and acks. The work is real — signature verification has to happen, payloads have to be parsed and validated, downstream work has to be routed — and you want each step composable, testable, and visible in one place.
 
-This is a focused variant of [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration). Read that recipe first for the host-mode DI pattern; this one assumes you've seen it and concentrates on webhook-specific concerns: signature verification, raw-body capture, idempotency, and ack semantics.
+This is a focused variant of [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration). That recipe sets up the host-mode pattern: register the handler as a singleton via `RequestHandler.Create<TReq, TRes>(sp)`, inject it into your endpoint, and each `InvokeAsync` call gets its own DI scope from the host. This page assumes you've seen it and concentrates on webhook-specific concerns: signature verification, raw-body capture, idempotency, and ack semantics.
 
 ## When this recipe applies
 
@@ -25,7 +25,13 @@ dotnet add package MSL.Plumber.Pipeline
 
 ## The request type
 
-The pipeline needs the raw body bytes (signature verification runs over the raw bytes, not the parsed JSON), the headers (the signature lives in one of them), and a slot for the parsed payload (filled in by middleware). A record makes that explicit:
+The pipeline needs three things on the request:
+
+- The raw body bytes — signature verification runs over the raw bytes, not the parsed JSON.
+- The headers — the signature lives in one of them.
+- A slot for the parsed payload — filled in by middleware.
+
+A record makes that explicit:
 
 ```csharp
 public sealed record WebhookRequest(
@@ -70,7 +76,7 @@ internal static class WebhookDataKeys
 
 ### SignatureMiddleware
 
-The signature middleware reads the secret from configuration (per provider), computes the HMAC, compares it constant-time to the header value, and short-circuits with `WebhookResponse.Unauthorized` on mismatch.
+Reads the secret from configuration (per provider), computes the HMAC, compares it constant-time to the header value, and short-circuits with `WebhookResponse.Unauthorized` on mismatch.
 
 ```csharp
 internal sealed class SignatureMiddleware(
@@ -250,6 +256,8 @@ The `provider` route token tells the signature and parsing middleware which secr
 
 Webhook providers retry. Same message ID will arrive multiple times — sometimes seconds apart, sometimes hours. The receiver decides what to do about it.
 
+### Tracking message IDs
+
 The simplest reliable approach: track the message ID (most providers include one in a header) and short-circuit duplicates with 200 OK. A middleware between signature and parse:
 
 ```csharp
@@ -284,7 +292,9 @@ internal sealed class IdempotencyMiddleware(
 
 The store can be Redis, a database table with a unique index, or whatever fits your latency budget. Record the ID *after* a successful processing so a transient failure on the first attempt lets the retry come through.
 
-For exactly-once semantics across processing and storage, the receiver's not enough — you need transactional outbox or two-phase commit downstream. The webhook layer's job is to tell the provider "yes I got it" and to keep the same effect from being applied twice.
+### Exactly-once boundaries
+
+For exactly-once semantics across processing and storage, the receiver alone is not enough — you need transactional outbox or two-phase commit downstream. The webhook layer's job is to tell the provider "yes I got it" and to keep the same effect from being applied twice.
 
 ## Ack semantics
 
@@ -298,6 +308,8 @@ Webhook providers retry on non-2xx responses. The status codes the pipeline retu
 | 500 Internal Server Error | Unhandled exception. The provider will retry; you get a window to fix the underlying issue. |
 
 The pipeline above maps these explicitly. The endpoint translates whatever the pipeline returns into the corresponding HTTP response.
+
+### Catching unhandled exceptions
 
 For unhandled exceptions, the endpoint catches at the `Results.Problem` line — `InvokeAsync` returning null, plus an outer try/catch if you want to log the exception before letting ASP.NET Core convert it to 500:
 
@@ -316,7 +328,7 @@ catch (Exception ex)
 }
 ```
 
-For structured logging across the pipeline, layer an [error boundary middleware](https://github.com/marklauter/plumber#error-handling) above signature verification.
+For structured logging across the pipeline, layer an [error boundary middleware](https://github.com/marklauter/plumber#error-handling) above signature verification — a top-of-chain middleware that catches everything below it and logs with the request ID before rethrowing.
 
 ## Testing
 

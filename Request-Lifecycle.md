@@ -24,7 +24,7 @@ The full type is a sealed class with a primary constructor — every member belo
 
 A few points worth highlighting:
 
-- `Services` is **already scoped** — consume it directly; the scope is created at the top of `InvokeAsync` and disposed when the pipeline returns.
+- `Services` is **already scoped** — consume it directly. The scope is created at the top of `InvokeAsync` and disposed when the pipeline returns.
 - `Elapsed` uses `TimeProvider.GetElapsedTime`, which is monotonic and high-resolution. It's not the same as `DateTime.UtcNow - context.Timestamp` (that arithmetic is exposed to wall-clock changes and has lower resolution on Windows).
 - `Timestamp` and `Elapsed` are both captured at context construction — within rounding, the moment the request enters the pipeline.
 - `Id` is a `Ulid` (lexicographically sortable, time-prefixed), useful as a stable log key across every line emitted by the request.
@@ -50,13 +50,15 @@ handler.Use((context, next) =>
 });
 ```
 
-`TryGetValue<T>` semantics:
+### TryGetValue semantics
 
 - Returns `false` for **missing keys**.
 - Returns `false` when the stored value is **null**.
 - Returns `false` when the stored value's runtime type is **not** assignable to `T`.
 - Returns `true` for **zero or default values of value types** — the check is `value is T`, not `value != default(T)`. If you stored `0` for an `int` key, the call returns `true` with `0`. If you stored `false` for a `bool`, the call returns `true` with `false`.
 - The `out` parameter is decorated with `[NotNullWhen(true)]`, so flow analysis will let you treat it as non-null inside the `true` branch.
+
+### Naming the keys
 
 For pipelines that share more than one or two keys, lift the magic strings into a static class — typo-proof and grep-friendly:
 
@@ -71,7 +73,7 @@ internal static class DataKeys
 context.Data[DataKeys.Normalized] = context.Request.ToLowerInvariant();
 ```
 
-`Sample.Cli` uses this pattern — see the [Sample.Cli walkthrough](Sample-Cli-Walkthrough) for a working example.
+`Sample.Cli` uses this pattern — see the [Sample.Cli walkthrough](Sample-Cli-Walkthrough) for a working end-to-end example with multiple shared keys.
 
 ## Short-circuiting
 
@@ -150,24 +152,30 @@ The most common places to see `Unit` are SQS/SNS handlers, EventBridge handlers,
 
 ## Timeouts
 
-Two timeout layers, applied independently:
+Two timeout layers, applied independently.
 
-1. **Handler-wide timeout**, configured at `Build()`:
+### Handler-wide timeout
 
-   ```csharp
-   using var handler = builder.Build(TimeSpan.FromSeconds(30));
-   ```
+Configured at `Build()`:
 
-   Every `InvokeAsync` call inherits this timeout. The handler creates an internal `CancellationTokenSource(timeout, timeProvider)` per invocation; when the timer fires, the source cancels and the pipeline tears down. The exception surfaced to the caller is `TimeoutException` (with the original `OperationCanceledException` as `InnerException`) so timeouts are distinguishable from caller-driven cancellation.
+```csharp
+using var handler = builder.Build(TimeSpan.FromSeconds(30));
+```
 
-2. **Caller-supplied cancellation**, layered on top:
+Every `InvokeAsync` call inherits this timeout. The handler creates an internal `CancellationTokenSource(timeout, timeProvider)` per invocation; when the timer fires, the source cancels and the pipeline tears down. The exception surfaced to the caller is `TimeoutException` (with the original `OperationCanceledException` as `InnerException`) so timeouts are distinguishable from caller-driven cancellation.
 
-   ```csharp
-   using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-   var response = await handler.InvokeAsync(request, cts.Token);
-   ```
+### Caller-supplied cancellation
 
-   The token is linked with the internal timeout source. Caller cancellation throws `OperationCanceledException`.
+Layered on top of the handler-wide timeout:
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+var response = await handler.InvokeAsync(request, cts.Token);
+```
+
+The token is linked with the internal timeout source. Caller cancellation throws `OperationCanceledException`.
+
+### When both fire
 
 When **both** fire at roughly the same time, **caller cancellation wins** — the propagated exception is `OperationCanceledException`, not `TimeoutException`. The internal logic distinguishes the two by checking which source was the trigger:
 
@@ -183,6 +191,8 @@ catch (OperationCanceledException ex)
 
 The parameterless `InvokeAsync(request)` overload skips the caller layer entirely. When `Timeout` is `Timeout.InfiniteTimeSpan` (the `Build()` no-arg default), `CancellationToken.None` is passed straight through to the context.
 
+### Controlling the clock in tests
+
 The timeout timer is driven by the registered `TimeProvider`. Register `FakeTimeProvider` (from `Microsoft.Extensions.TimeProvider.Testing`) when a test wants to control when the timeout fires:
 
 ```csharp
@@ -190,7 +200,11 @@ builder.ConfigureServices((services, _) =>
     services.AddSingleton<TimeProvider>(new FakeTimeProvider()));
 ```
 
-Inside middleware, the standard pattern is to call `context.ThrowIfCanceled()` at the top — defense-in-depth. The terminal middleware at the end of the pipeline already checks cancellation before invoking, so `ThrowIfCanceled` is most useful in long-running middleware that does work *before* deferring to `next`. To short-circuit on cancellation without throwing, check `context.IsCanceled` and set `context.Response` yourself.
+### Cancellation inside middleware
+
+Inside middleware, the standard pattern is to call `context.ThrowIfCanceled()` at the top — defense-in-depth. The terminal middleware at the end of the pipeline already checks cancellation before invoking, so `ThrowIfCanceled` is most useful in long-running middleware that does work *before* deferring to `next`.
+
+To short-circuit on cancellation without throwing, check `context.IsCanceled` and set `context.Response` yourself.
 
 ## Error handling
 

@@ -1,5 +1,7 @@
 # Plumber
 
+![Plumber Logo](https://raw.githubusercontent.com/marklauter/plumber/main/images/plumber.png "Plumber Logo")
+
 Middleware pipelines for host-free .NET projects. The same shape ASP.NET Core gives web apps — request, response, a chain of steps with DI and configuration — for console apps, Lambdas, queue consumers, file processors, and anything else that lives outside a host.
 
 ```bash
@@ -27,7 +29,7 @@ Console.WriteLine(greeting); // Hello, World!
 
 **New to middleware pipelines?** Start with the [Concepts](Concepts) page — it explains the mental model from scratch, then walks through a realistic build in the [Tutorial](Tutorial), and finishes with a guided tour of the [Sample.Cli walkthrough](Sample-Cli-Walkthrough).
 
-**Already familiar with the shape (ASP.NET Core middleware, MediatR, similar)?** Jump into [Building a Pipeline](Building-A-Pipeline), then [Middleware](Middleware) and [Request Lifecycle](Request-Lifecycle). The [API Cheat Sheet](API-Cheat-Sheet) is the fastest reference.
+**Already familiar with the shape (ASP.NET Core middleware, MediatR, similar)?** Jump into [Building a Pipeline](Building-A-Pipeline), then [Middleware](Middleware) and [Request Lifecycle](Request-Lifecycle).
 
 **Looking for a specific scenario?** The Recipes section has full walkthroughs:
 

@@ -5,9 +5,9 @@ A typical Plumber pipeline has two halves:
 1. **Builder configuration** — registers configuration sources, services, and logging on a `RequestHandlerBuilder<TRequest, TResponse>`.
 2. **Pipeline configuration** — adds middleware to the built `RequestHandler<TRequest, TResponse>`.
 
-Both halves can live inline in `Program.cs`, but splitting them into two methods (commonly `CreateBuilder` and `Configure`) makes the pipeline trivial to test against `PlumberApplicationFactory<TReq, TRes>`. The factory hands you the builder before `Build()` runs so you can swap services, then re-applies your `Configure` step against the resulting handler. The same shape is what `Sample.Cli` ships with.
+Both halves can live inline in `Program.cs`. Splitting them into two methods (commonly `CreateBuilder` and `Configure`) makes the pipeline trivial to test against `PlumberApplicationFactory<TReq, TRes>` — the factory hands you the builder before `Build()` runs so you can swap services, then re-applies your `Configure` step against the resulting handler. `Sample.Cli` ships with the same shape.
 
-This page is a reference for the builder surface. For the pipeline half — the `Use` overloads on the built handler — see [Middleware](Middleware).
+This page is a reference for the builder surface. The pipeline half — the `Use` overloads on the built handler — lives in [Middleware](Middleware).
 
 ## Creating a builder
 
@@ -23,7 +23,9 @@ RequestHandlerBuilder<TReq, TRes> Create<TReq, TRes>(string[] args)
     where TReq : notnull;
 ```
 
-The parameterless overload is fine for unit tests and tiny utilities. The `args` overload takes the program's command-line arguments and stashes them on the builder. They aren't applied immediately — Plumber appends them to the per-build configuration via `AddCommandLine` last during `Build()`, so command-line values always win against any other source you register.
+The parameterless overload is fine for unit tests and tiny utilities.
+
+The `args` overload takes the program's command-line arguments and stashes them on the builder. They aren't applied immediately — Plumber appends them to the per-build configuration via `AddCommandLine` last during `Build()`, so command-line values always win against any other source you register.
 
 ```csharp
 using Plumber;
@@ -31,11 +33,13 @@ using Plumber;
 var builder = RequestHandlerBuilder.Create<MyRequest, MyResponse>(args);
 ```
 
-`TRequest` is constrained `where TRequest : notnull`, not `where TRequest : class` — value-type requests work without ceremony. `TResponse` has no constraint; use [`Unit`](Request-Lifecycle#pipelines-with-no-response-unit) when there's no meaningful response to produce.
+`TRequest` is constrained `where TRequest : notnull`, not `where TRequest : class` — value-type requests work without ceremony. `TResponse` has no constraint; use [`Unit`](Request-Lifecycle#pipelines-with-no-response-unit) when there's no meaningful response to produce. `Unit` is a zero-sized record struct used as the response type for fire-and-forget pipelines.
 
 ## Configuration sources
 
-v3 configuration is **opt-in**. The builder starts with no sources registered — only the base path is set, defaulting to the current working directory. Each source you want has to be added explicitly. Command-line args (when supplied to `Create`) are the only thing applied automatically, and they're applied last so they override everything else.
+v3 configuration is **opt-in**. The builder starts with no sources registered — only the base path is set, defaulting to the current working directory. Each source you want has to be added explicitly.
+
+Command-line args (when supplied to `Create`) are the only thing applied automatically, and they're applied last so they override everything else.
 
 The full set of source-registration methods on the builder:
 
@@ -80,6 +84,8 @@ var builder = RequestHandlerBuilder
         new("Feature:Enabled", "true"),
     ]);
 ```
+
+### ConfigureConfiguration — the escape hatch
 
 `ConfigureConfiguration` is the escape hatch when one of the existing `IConfigurationBuilder` extensions doesn't have a wrapper on the builder yet — Azure App Configuration, Key Vault, custom providers, the lot:
 
@@ -136,14 +142,20 @@ builder.ConfigureServices((services, configuration) =>
 
 You can call `ConfigureServices` more than once; the callbacks queue up and run in registration order during `Build()`.
 
-A `TimeProvider` is registered automatically. The builder calls `TryAddSingleton(TimeProvider.System)` *after* your service callbacks run, so a `TimeProvider` you register yourself wins. Register `FakeTimeProvider` (from `Microsoft.Extensions.TimeProvider.Testing`) when a test needs to control elapsed time and timer firing:
+### TimeProvider
+
+A `TimeProvider` is registered automatically. The builder calls `TryAddSingleton(TimeProvider.System)` *after* your service callbacks run, so a `TimeProvider` you register yourself wins.
+
+Register `FakeTimeProvider` (from `Microsoft.Extensions.TimeProvider.Testing`) when a test needs to control elapsed time and timer firing:
 
 ```csharp
 builder.ConfigureServices((services, _) =>
     services.AddSingleton<TimeProvider>(new FakeTimeProvider()));
 ```
 
-The built `IConfiguration` is registered with the service provider via factory registration, so the DI container owns its lifetime — disposing the handler disposes the service provider, which transitively disposes the configuration root and any file watchers it created (for example, `AddJsonFile(..., reloadOnChange: true)`).
+### Configuration lifetime
+
+The built `IConfiguration` is registered with the service provider via factory registration, so the DI container owns its lifetime. Disposing the handler disposes the service provider, which transitively disposes the configuration root and any file watchers it created (for example, `AddJsonFile(..., reloadOnChange: true)`).
 
 ## Logging
 
@@ -180,11 +192,13 @@ RequestHandler<TReq, TRes> Build(TimeSpan timeout);    // per-request timeout
 8. `TryAddSingleton(TimeProvider.System)` — yours wins if you registered one.
 9. Construct a `RequestHandler<TReq, TRes>`, which builds the service provider.
 
-The pipeline itself is **not** built yet. `RequestHandler` defers middleware composition until the first `InvokeAsync` call — that's when the order freezes, and that's when later `Use` calls start throwing `InvalidOperationException`. See [Middleware](Middleware#pipeline-ordering-and-lazy-build) for the details.
+The pipeline itself is **not** built yet. `RequestHandler` defers middleware composition until the first `InvokeAsync` call — that's when the order freezes, and that's when later `Use` calls start throwing `InvalidOperationException`. See [Middleware](Middleware#pipeline-ordering-and-lazy-build) for the details; the short version is "register all your middleware before the first invocation."
 
-The `timeout` argument applies per-request: every `InvokeAsync` call gets a timer driven by the registered `TimeProvider`, and exceeding it throws `TimeoutException` (distinguishable from caller cancellation). See [Request lifecycle: Timeouts](Request-Lifecycle#timeouts).
+The `timeout` argument applies per-request. Every `InvokeAsync` call gets a timer driven by the registered `TimeProvider`, and exceeding it throws `TimeoutException` (distinguishable from caller cancellation). See [Request lifecycle: Timeouts](Request-Lifecycle#timeouts) for the full timeout/cancellation interaction.
 
-`RequestHandler<TRequest, TResponse>` is `IDisposable`. Always wrap it in `using` so the service provider it built — and any file watchers, scoped disposables, or the `IConfiguration` itself — gets cleaned up:
+### Disposal
+
+`RequestHandler<TRequest, TResponse>` is `IDisposable`. Wrap it in `using` so the service provider it built — and any file watchers, scoped disposables, or the `IConfiguration` itself — gets cleaned up:
 
 ```csharp
 using var handler = builder.Build(TimeSpan.FromSeconds(30));
@@ -193,7 +207,7 @@ var response = await handler.InvokeAsync(request);
 
 ## Multiple Build() calls
 
-A builder is a recipe. Each `Build()` call produces an **independent** handler with its own service provider and configuration root, both disposed when the handler is disposed. This is useful when:
+A builder is a recipe. Each `Build()` call produces an **independent** handler with its own service provider and configuration root, both disposed when the handler is disposed. Useful when:
 
 - Different tests need fresh handlers with the same baseline configuration.
 - The same recipe is needed at multiple timeouts.
@@ -252,7 +266,7 @@ The two halves are independently usable:
 - Production code calls `Pipeline.Build(args)` and gets a fully-wired handler.
 - Tests instantiate `PlumberApplicationFactory<TReq, TRes>` with `Pipeline.CreateBuilder` and `Pipeline.Configure`, swap services through the factory's `With*` hooks, and let the factory call `Build()` and `Configure` for them.
 
-Inlining everything works for one-file utilities. The split pays for itself the moment you write a test — see [Testing](Testing) for the full story.
+Inlining everything works for one-file utilities. The split pays for itself the moment you write a test — see [Testing](Testing) for the full story on `PlumberApplicationFactory<TReq, TRes>` and the service-swapping hooks.
 
 ## See also
 

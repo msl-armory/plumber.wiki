@@ -1,6 +1,8 @@
 # Recipe: File Watcher
 
-A console app that watches a folder, runs every new file through a pipeline, and routes the file to `processed/` or `failed/` based on the outcome. The pipeline shape — validate, parse, process, archive — is the same shape you'd reach for in any inbound-document workflow: an FTP drop, a vendor export, a daily batch. This recipe builds that as a Plumber pipeline driven by `FileSystemWatcher`.
+A long-running console app that watches a folder, runs every new file through a pipeline, and routes the file to `processed/` or `failed/` based on the outcome. The pipeline shape — validate, parse, process, archive — fits any inbound-document workflow: an FTP drop, a vendor export, a daily batch.
+
+`FileSystemWatcher` drives the input. A `Channel<string>` decouples the watcher from the pipeline. A single consumer reads the channel and runs each file through the handler. Ctrl-C drains and exits cleanly.
 
 ## What we're building
 
@@ -10,7 +12,7 @@ processed/  <- successful runs end up here
 failed/     <- failed runs end up here, with a sidecar .error file
 ```
 
-A long-running console app watches `inbox/`. Every time a file appears, the watcher pushes its path onto a channel. A single consumer reads from the channel, runs each file through a Plumber pipeline, and the pipeline's terminal middleware moves the file to the right destination. Ctrl-C drains the channel and exits cleanly.
+The watcher pushes file paths onto a channel. A single consumer reads from the channel, runs each file through a Plumber pipeline, and the pipeline's terminal middleware moves the file to the right destination.
 
 ## Project setup
 
@@ -41,7 +43,11 @@ Four middleware: validate, parse, process, terminal-archive. Each one focuses on
 
 ### ValidateFileMiddleware
 
-`FileSystemWatcher` has a habit of firing before the upstream process has finished writing. The validation middleware is the place to check size, extension, and whether the file is still locked. Files that fail validation get short-circuited with a `ProcessingResult` so the archive middleware can route them appropriately:
+Validation checks size, extension, and whether the file is still locked. Files that fail validation get short-circuited with a `ProcessingResult` so the archive middleware can route them appropriately.
+
+#### `FileSystemWatcher` fires before the file is fully written
+
+`FileSystemWatcher` has a habit of firing before the upstream process has finished writing. The validation middleware retries the file-open a few times before giving up. Five attempts spaced 200 ms apart is enough for most upload patterns. The retry honors the cancellation token, so a Ctrl-C during the wait still tears down promptly.
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -108,8 +114,6 @@ internal sealed class ValidateFileMiddleware(
     }
 }
 ```
-
-`ValidateFileMiddleware` retries a few times before giving up — five attempts spaced 200 ms apart is enough for most upload patterns. The retry honors the cancellation token so a Ctrl-C during the wait still tears down promptly.
 
 ### ParseMiddleware
 
@@ -388,7 +392,11 @@ A few notes:
 
 ## Concurrency: one file at a time
 
-For most file workflows, processing one file at a time is the right default. It's predictable, it avoids contention on shared resources (databases, downstream APIs), and it makes "what's the current state" easy to reason about.
+For most file workflows, processing one file at a time is the right default.
+
+- It's predictable.
+- It serializes access to shared resources (databases, downstream APIs).
+- It makes "what's the current state" easy to reason about.
 
 The consumer loop reads from the channel and awaits each pipeline run sequentially:
 
@@ -421,6 +429,8 @@ internal static class Consumer
     }
 }
 ```
+
+### Going parallel
 
 If you do need parallel processing, layer a `SemaphoreSlim` over the loop and start each pipeline run on a `Task`. Keep the bound small — file workflows usually stress the destination, not the local CPU.
 
@@ -514,7 +524,7 @@ public sealed class PipelineTests
 }
 ```
 
-The watcher is a thin shell over a channel; integration-test it against a real temp folder and assert that events make it onto the reader. Full guidance on testing patterns lives in [Testing](Testing).
+The watcher is a thin shell over a channel. Integration-test it against a real temp folder and assert that events make it onto the reader. Full guidance on testing patterns lives in [Testing](Testing) — strategy, fixtures, and helpers.
 
 ## Tested against
 

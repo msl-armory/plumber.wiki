@@ -1,17 +1,17 @@
 # Testing
 
-Plumber pipelines are easy to test because the public surface is the same one you use in production: a builder, a handler, and `InvokeAsync`. There's no test runner to wire up, no mock host to spin up, no special pipeline-under-test mode. You build the real handler in your test, swap whatever services you want to control, and invoke it.
+Plumber pipelines test through the same surface you use in production: a builder, a handler, and `InvokeAsync`. There's no test runner to wire up, no mock host to spin up, no special pipeline-under-test mode. Build the real handler in your test, swap the services you want to control, and invoke it.
 
-This page lays out the strategy. The mechanical surface of the testing factory lives on the dedicated [PlumberApplicationFactory](PlumberApplicationFactory) page.
+The strategy lives here. The mechanical surface of the testing factory lives on the dedicated [PlumberApplicationFactory](PlumberApplicationFactory) page.
 
 ## Why test the pipeline as a whole
 
-It's tempting to test each middleware in isolation: instantiate the class, call `InvokeAsync` with a hand-rolled `RequestContext`, assert. That's a fine technique for a single piece of branching logic, but it leaves a category of bugs uncovered:
+Per-middleware unit tests — instantiate the class, call `InvokeAsync` with a hand-rolled `RequestContext`, assert — work fine for a single piece of branching logic. They leave a category of bugs uncovered:
 
-- **Ordering**. A `LoggingMiddleware` registered after `ValidationMiddleware` won't see the validation rejection. A timing wrapper registered after the work it's meant to time produces a near-zero `Elapsed`. Unit tests that build the middleware in isolation can't catch ordering mistakes.
-- **Service registrations**. Class middleware constructed by Plumber pulls dependencies from the DI container. Forgetting to register `ITokenizer` produces a runtime exception on first invocation, not at compile time. A whole-pipeline test catches it.
-- **Configuration plumbing**. If `TokenizerOptions` is meant to be bound from `appsettings.json`, a test that hand-constructs the options doesn't exercise the binding. Build the real pipeline and the binding either works or it throws.
-- **Cross-middleware state**. Middleware that reads `context.Data["tokens"]` depends on an earlier middleware writing it under that exact key. Constants help (`DataKeys`), but tests that exercise the chain catch the typos constants can't.
+- **Ordering.** A `LoggingMiddleware` registered after `ValidationMiddleware` won't see the validation rejection. A timing wrapper registered after the work it's meant to time produces a near-zero `Elapsed`. Unit tests that build middleware in isolation can't catch ordering mistakes.
+- **Service registrations.** Class middleware constructed by Plumber pulls dependencies from the DI container. Forgetting to register `ITokenizer` produces a runtime exception on first invocation, not at compile time. A whole-pipeline test catches it.
+- **Configuration plumbing.** If `TokenizerOptions` is meant to be bound from `appsettings.json`, a test that hand-constructs the options doesn't exercise the binding. Build the real pipeline and the binding either works or it throws.
+- **Cross-middleware state.** Middleware that reads `context.Data["tokens"]` depends on an earlier middleware writing it under that exact key. Constants help (`DataKeys`), but tests that exercise the chain catch the typos constants can't.
 
 The wiring between middleware *is* the behavior. Tests that build the real handler exercise the wiring.
 
@@ -46,7 +46,7 @@ public async Task NormalizeMiddlewareLowercasesInputAsync()
 }
 ```
 
-This is the lowest-overhead option. You take a project reference to `Plumber` and you're done. It's the right choice when:
+This is the lowest-overhead option. Take a project reference to `Plumber` and you're done. It's the right choice when:
 
 - You want to exercise a single middleware (or a small slice of the chain) in context, with one or two stubs.
 - You're writing a regression test for a specific bug and want full control of the middleware list.
@@ -54,7 +54,7 @@ This is the lowest-overhead option. You take a project reference to `Plumber` an
 
 ### Factory: `PlumberApplicationFactory<TReq, TRes>`
 
-Build your real production pipeline once per test, then swap services or configuration surgically.
+Build your real production pipeline once per test, then swap services or configuration surgically. The factory takes your application's `Pipeline.CreateBuilder` and `Pipeline.Configure` methods, layers `With*` overrides between them, and produces the same handler your production code runs — with a few targeted swaps.
 
 ```csharp
 using Plumber.Testing;
@@ -88,11 +88,13 @@ public async Task StubbedTokenizerControlsWordCountAsync()
 }
 ```
 
-This is the right choice when:
+Reach for the factory when:
 
 - You want every test to assert against the real production wiring — same middleware order, same configuration sources, same service registrations.
 - You want to swap one or two services and hold everything else constant.
 - You're writing many tests and want the setup to live in one place.
+
+Full surface and hook-by-hook reference on the [PlumberApplicationFactory](PlumberApplicationFactory) page.
 
 ### Picking between them
 
@@ -117,7 +119,7 @@ Func<string[], RequestHandlerBuilder<TReq, TRes>> createBuilder
 Func<RequestHandler<TReq, TRes>, RequestHandler<TReq, TRes>> configurePipeline
 ```
 
-That shape exists because pipelines have two halves: builder configuration (config sources, services, logging) and pipeline configuration (the middleware chain). Splitting them into two methods on a `Pipeline` static class lets:
+Pipelines have two halves: builder configuration (config sources, services, logging) and pipeline configuration (the middleware chain). Splitting them into two methods on a `Pipeline` static class lets:
 
 - **Production code** call them in sequence: `Configure(CreateBuilder(args).Build())`.
 - **The factory** wrap them, with `With*` hooks layered between the two halves.
@@ -157,7 +159,7 @@ internal static class Pipeline
 
 ## What to assert
 
-The shape of an assertion depends on what your pipeline produces. A few common patterns:
+Assertion shape depends on what your pipeline produces. A few common patterns:
 
 ### Response shape and values
 
@@ -207,7 +209,7 @@ await Assert.ThrowsAsync<ValidationException>(
     () => factory.InvokeAsync(new RawEvent(string.Empty)));
 ```
 
-Caller cancellation surfaces as `OperationCanceledException`; handler timeouts surface as `TimeoutException`. (See [Request lifecycle](Request-Lifecycle) for the full distinction.)
+Caller cancellation surfaces as `OperationCanceledException`. Handler timeouts surface as `TimeoutException`. See [Request lifecycle](Request-Lifecycle) for the full distinction between the two.
 
 ### Timeouts and elapsed time
 

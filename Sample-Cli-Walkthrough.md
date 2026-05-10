@@ -1,8 +1,8 @@
 # Sample.Cli walkthrough
 
-`Sample.Cli` is the working sample application that lives in the [Plumber repository](https://github.com/marklauter/plumber/tree/main/Sample.Cli). It is a small CLI that reads text (from stdin or from command-line arguments), runs it through a four-step Plumber pipeline, and prints a structured `TextReport`. This page walks through every file and explains why the application is shaped the way it is.
+`Sample.Cli` is a small CLI in the [Plumber repository](https://github.com/marklauter/plumber/tree/main/Sample.Cli). It reads text from stdin or command-line arguments, runs it through a four-step pipeline (validate, normalize, tokenize, report), and prints a structured `TextReport`. This page walks through every file and explains why the application is shaped the way it is.
 
-If you want to *build* a similar app from scratch, the [Tutorial](Tutorial) does that with a different problem (a log-line summarizer) and introduces concepts one at a time. This page assumes you have read the [Tutorial](Tutorial) (or are comfortable enough with Plumber to skip it) and walks through code that already exists.
+If you'd rather *build* a similar app from scratch, the [Tutorial](Tutorial) does that with a log-line summarizer instead, introducing concepts one at a time. This page assumes you've read the Tutorial (or are comfortable enough with Plumber to skip it).
 
 ## What Sample.Cli does
 
@@ -29,7 +29,7 @@ echo "Hello, World! FOO" | dotnet run --project Sample.Cli
 # elapsed:    1.84ms
 ```
 
-The shape of this app is slightly more elaborate than the absolute minimum needed to demonstrate Plumber. The reason is testability: Sample.Cli is *also* the demonstration app for [PlumberApplicationFactory](PlumberApplicationFactory). The pipeline is split into a `CreateBuilder` half and a `Configure` half so the factory can plug into the gap between them — see [How the shape supports testing](#how-the-shape-supports-testing) below.
+The shape is slightly more elaborate than the minimum needed to demonstrate Plumber. The reason is testability — Sample.Cli is also the demonstration app for [PlumberApplicationFactory](PlumberApplicationFactory), which lets tests register service overrides between the un-built builder and the built handler. The pipeline is split into a `CreateBuilder` half and a `Configure` half so the factory can plug into the gap between them. See [How the shape supports testing](#how-the-shape-supports-testing) below.
 
 ## Project layout
 
@@ -53,7 +53,7 @@ The companion test project `Sample.Cli.Tests` lives at the repo root alongside `
 
 ## Pipeline.cs — the build/configure split
 
-`Pipeline.cs` is the central file. Its job is to produce a fully wired `RequestHandler<string, TextReport>`, and it does that in three small static methods.
+`Pipeline.cs` produces a fully wired `RequestHandler<string, TextReport>` in three small static methods.
 
 ```csharp
 internal static class Pipeline
@@ -104,15 +104,17 @@ internal static class Pipeline
 
 Three observations:
 
-**`CreateBuilder` returns the un-built builder.** Configuration sources, logging, and services are queued on the builder via the `Configure*` callbacks. None of them have run yet — those callbacks fire lazily when `Build()` is called. Returning the builder (instead of immediately calling `.Build()`) is what gives `PlumberApplicationFactory` a place to inject its own service overrides.
+**`CreateBuilder` returns the un-built builder.** Configuration sources, logging, and services are queued on the builder via the `Configure*` callbacks. None have run yet — those callbacks fire lazily when `Build()` is called. Returning the builder (instead of immediately calling `.Build()`) is what gives `PlumberApplicationFactory` a place to inject its own service overrides.
 
-**`Configure` takes a built handler and returns it.** The middleware chain is registered with `.Use(...)` calls. It returns the same handler instance — `.Use()` is fluent. The `[SuppressMessage]` attribute in the source acknowledges the IDisposable-analyzer warning that the returned handler "looks like" a new instance to the analyzer; it isn't.
+**`Configure` takes a built handler and returns it.** The middleware chain is registered with `.Use(...)` calls. It returns the same handler instance — `.Use()` is fluent. The `[SuppressMessage]` attribute acknowledges an IDisposable-analyzer warning: the returned handler "looks like" a new instance to the analyzer, but it isn't.
 
-**`Build` composes the two halves** — `Configure(CreateBuilder(args).Build())`. This is what `Program.cs` calls. The split into `CreateBuilder` and `Configure` is invisible to a normal run; it pays for itself only at test time.
+**`Build` composes the two halves** — `Configure(CreateBuilder(args).Build())`. This is what `Program.cs` calls. The split is invisible to a normal run; it pays for itself only at test time.
 
-A small detail worth noting in `CreateBuilder`: configuration is wired via `ConfigureConfiguration((config, _) => config.AddInMemoryCollection(...))` rather than `AddInMemoryCollection(...)` directly on the builder. Both work, both produce the same result. The `ConfigureConfiguration` callback form is shown here to demonstrate the escape hatch for ad-hoc cases — any extension method on `IConfigurationBuilder` is reachable from the callback.
+### A note on the configuration callback
 
-The configuration values being seeded (`TokenizerOptions.Defaults.Separators` etc.) are intentionally redundant with what `TokenizerOptions.Defaults` would give you anyway. The seed exists so the `configuration.GetSection(...).Get<TokenizerOptions>()` call inside `ConfigureServices` always returns a non-null POCO, even before the user has supplied an `appsettings.json`. The `?? TokenizerOptions.Defaults` fallback is belt-and-suspenders.
+Configuration is wired via `ConfigureConfiguration((config, _) => config.AddInMemoryCollection(...))` rather than `AddInMemoryCollection(...)` directly on the builder. Both work and produce the same result. The callback form is shown here to demonstrate the escape hatch for ad-hoc cases — any extension method on `IConfigurationBuilder` is reachable from inside the callback.
+
+The seeded values (`TokenizerOptions.Defaults.Separators` etc.) are intentionally redundant with `TokenizerOptions.Defaults`. The seed exists so `configuration.GetSection(...).Get<TokenizerOptions>()` inside `ConfigureServices` always returns a non-null POCO even before the user supplies an `appsettings.json`. The `?? TokenizerOptions.Defaults` fallback is belt-and-suspenders.
 
 ## Program.cs — wiring input to the pipeline
 
@@ -156,20 +158,22 @@ The exit-code contract is part of the CLI surface:
 | `1` | The pipeline returned `null` (no middleware assigned `context.Response`) |
 | `2` | The pipeline returned a `TextReport` whose `ErrorMessage` is set |
 
-`InvokeAsync` returns `Task<TResponse?>` — the response is nullable because nothing forces a middleware to set `context.Response`. Code `1` covers the case where the pipeline ran to completion but no middleware populated the response slot. In this app `ReportMiddleware` always sets `context.Response`, so code `1` is unreachable in practice — but the check is cheap and the program is honest about the type.
+`InvokeAsync` returns `Task<TResponse?>`. The response is nullable because nothing forces a middleware to set `context.Response`. Code `1` covers the case where the pipeline ran to completion but no middleware populated the response slot. In this app `ReportMiddleware` always sets `context.Response`, so code `1` is unreachable in practice — but the check is cheap and the program is honest about the type.
 
-The `using var handler = Pipeline.Build(args);` line matters: `RequestHandler<TReq, TRes>` is `IDisposable` and owns the service provider that `Build()` constructed. Letting the handler go out of scope without disposing it leaks the provider, any file watchers configuration may have registered, and any `IDisposable` services.
+The `using var handler = Pipeline.Build(args);` line matters. `RequestHandler<TReq, TRes>` is `IDisposable` and owns the service provider `Build()` constructed. Letting the handler go out of scope without disposing it leaks the provider, any file watchers configuration registered, and any `IDisposable` services.
 
 ## The four middleware classes
 
 Every class middleware in Sample.Cli follows the same convention:
 
 - The constructor's first parameter is `RequestMiddleware<string, TextReport> next`.
-- The class declares `public Task InvokeAsync(RequestContext<string, TextReport> context, ...)` whose first parameter is the context.
+- `InvokeAsync` is declared as `public Task InvokeAsync(RequestContext<string, TextReport> context, ...)` — the context is always first.
 
 Anything after those positional first parameters is resolved by Plumber — constructor parameters from the **root** service provider (suitable for singletons), `InvokeAsync` parameters from the **per-request scope** (suitable for everything else).
 
 ### ValidationMiddleware — short-circuiting on empty input
+
+Returns an error report and skips the rest of the pipeline when the input is blank.
 
 ```csharp
 internal sealed class ValidationMiddleware(RequestMiddleware<string, TextReport> next)
@@ -195,11 +199,13 @@ internal sealed class ValidationMiddleware(RequestMiddleware<string, TextReport>
 }
 ```
 
-The pattern is: assign `context.Response` to a fully-populated record, then return `Task.CompletedTask` *without calling `next(context)`*. The rest of the pipeline does not run. The timing wrapper that wraps the whole chain still observes the response on the way out and rewrites its `Elapsed` field — that is the symmetry of the onion model in action.
+The pattern: assign `context.Response` to a fully-populated record, then return `Task.CompletedTask` *without calling `next(context)`*. The rest of the pipeline does not run. The timing wrapper that wraps the whole chain still observes the response on the way out and rewrites its `Elapsed` field — that is the symmetry of the onion model in action.
 
-`Elapsed: TimeSpan.Zero` here is a placeholder; the timing wrapper at the outer layer overwrites it. Sample.Cli's tests verify that property: `ShortCircuitStillRecordsElapsedAsync` asserts that even the validation short-circuit comes back with a non-zero `Elapsed`, because the timing wrapper sits *outside* `ValidationMiddleware`.
+`Elapsed: TimeSpan.Zero` here is a placeholder; the timing wrapper at the outer layer overwrites it. Sample.Cli's tests verify that — `ShortCircuitStillRecordsElapsedAsync` asserts that even the validation short-circuit comes back with a non-zero `Elapsed`, because the timing wrapper sits *outside* `ValidationMiddleware`.
 
 ### NormalizeMiddleware — writing to context.Data, with a logger
+
+Lowercases the input and stores the result in `context.Data` for downstream middleware. Demonstrates constructor injection of a logger.
 
 ```csharp
 internal sealed class NormalizeMiddleware(
@@ -217,11 +223,13 @@ internal sealed class NormalizeMiddleware(
 }
 ```
 
-This is the first middleware that takes a constructor dependency beyond `next`. `ILogger<T>` is a singleton; capturing it in the middleware's primary constructor is appropriate. Every request that flows through `NormalizeMiddleware` shares the same logger instance — which is what you want from a logger.
+`ILogger<T>` is a singleton, so capturing it in the middleware's primary constructor is appropriate. Every request flowing through `NormalizeMiddleware` shares the same logger instance — which is what you want from a logger.
 
-The middleware writes the normalized text to `context.Data[DataKeys.Normalized]` for downstream middleware to read. It does not modify `context.Request` (the request is intended to be the original input) or assign `context.Response` (that happens later, in `ReportMiddleware`). Each step contributes one piece of intermediate state.
+The middleware writes the normalized text to `context.Data[DataKeys.Normalized]` for downstream middleware to read. It does not modify `context.Request` (the request stays the original input) or assign `context.Response` (that happens later, in `ReportMiddleware`). Each step contributes one piece of intermediate state.
 
 ### TokenizeMiddleware — method injection of a per-request service
+
+Splits the normalized text into tokens using an injected `ITokenizer`. Demonstrates method injection on `InvokeAsync`.
 
 ```csharp
 internal sealed class TokenizeMiddleware(RequestMiddleware<string, TextReport> next)
@@ -240,11 +248,18 @@ internal sealed class TokenizeMiddleware(RequestMiddleware<string, TextReport> n
 }
 ```
 
-`ITokenizer` is registered as a singleton in `Sample.Cli`, but it is injected via `InvokeAsync` rather than the constructor. That decision reflects the recommended pattern: **constructor injection is for things that are guaranteed to be singletons forever** (a logger, an options POCO, a `TimeProvider`); **method injection on `InvokeAsync` is the safe default for services from the DI container**, including singletons. The cost of method injection is negligible (Plumber compiles the dispatcher once into an expression tree at registration), and it leaves room for the registration to change later — if `ITokenizer` becomes scoped or transient one day, the middleware is already correct.
+`ITokenizer` is registered as a singleton in `Sample.Cli`, but it is injected via `InvokeAsync` rather than the constructor. That reflects the recommended pattern:
 
-`context.TryGetValue<T>` returns `true` only when the key is present *and* the value is non-null *and* the value is a `T`. The `if` guard is defense against an upstream change in `NormalizeMiddleware`; in the current pipeline the value is always present.
+- **Constructor injection** is for things guaranteed to be singletons forever — a logger, an options POCO, a `TimeProvider`.
+- **Method injection on `InvokeAsync`** is the safe default for services from the DI container, including singletons.
+
+The cost of method injection is negligible — Plumber compiles the dispatcher into an expression tree once at registration. And it leaves room for the registration to change later: if `ITokenizer` becomes scoped or transient one day, the middleware is already correct.
+
+`context.TryGetValue<T>` returns `true` only when the key is present *and* the value is non-null *and* the value is a `T`. The `if` guard defends against an upstream change in `NormalizeMiddleware`; in the current pipeline the value is always present.
 
 ### ReportMiddleware — assembling the response
+
+Reads the data accumulated upstream and produces the final `TextReport`. The terminal user-defined middleware in the chain.
 
 ```csharp
 internal sealed class ReportMiddleware(RequestMiddleware<string, TextReport> next)
@@ -269,13 +284,13 @@ internal sealed class ReportMiddleware(RequestMiddleware<string, TextReport> nex
 }
 ```
 
-`ReportMiddleware` is the *terminal* middleware in the user-defined chain — it produces the final response by reading the data accumulated upstream. It still calls `next(context)` because Plumber installs a built-in terminal that simply returns; there is no harm and the symmetry is consistent.
+It still calls `next(context)` even though it's the last user-defined middleware. Plumber installs a built-in terminal that simply returns; there is no harm and the symmetry is consistent.
 
 Like `ValidationMiddleware`, it stamps `Elapsed: TimeSpan.Zero` and lets the timing wrapper at the outer layer overwrite it. The `Tokens` field is typed `IReadOnlyList<string>` on the record but `string[]` here — arrays satisfy `IReadOnlyList<string>` directly, so no conversion is needed.
 
 ## The timing wrapper
 
-The first `.Use(...)` call in `Pipeline.Configure` is a delegate, not a class:
+The first `.Use(...)` call in `Pipeline.Configure` is a delegate, not a class — it wraps the entire chain to measure elapsed time:
 
 ```csharp
 .Use(async (context, next) =>
@@ -289,13 +304,21 @@ The first `.Use(...)` call in `Pipeline.Configure` is a delegate, not a class:
 })
 ```
 
-It demonstrates two things:
+It demonstrates two things.
 
-**The onion model in one method.** The code before `await next(context)` runs going in (it captures `start`); the code after runs coming back out (it computes `Elapsed` and rewrites the response). The wrapper is registered *first*, so it sits at the *outermost* layer of the onion — it sees every other middleware's contribution, including any short-circuit. This is why `ShortCircuitStillRecordsElapsedAsync` in the test project passes: when `ValidationMiddleware` short-circuits, the timing wrapper still gets to its post-`await` block on the way out and stamps the elapsed time.
+### The onion model in one method
 
-**The `record with` enrichment pattern.** `TextReport` is a record. Records support `with` expressions to produce a copy with selected fields changed. When the timing wrapper wants to rewrite only the `Elapsed` field, it does `response with { Elapsed = ... }` and assigns the new instance back to `context.Response`. The original record is left untouched; nothing mutates in place. This pattern is broadly useful in any pipeline whose response is a record — wrap, observe, enrich.
+Code before `await next(context)` runs going in (it captures `start`); code after runs coming back out (it computes `Elapsed` and rewrites the response). The wrapper is registered *first*, so it sits at the *outermost* layer of the onion — it sees every other middleware's contribution, including any short-circuit.
 
-This logic lives outside the class middleware on purpose. It is *pre/post symmetry around the entire chain*. Pulling it into a class middleware would work, but the delegate form makes the pre/post structure obvious in one place and avoids an extra file for what is genuinely a one-off transformation.
+That is why `ShortCircuitStillRecordsElapsedAsync` in the test project passes: when `ValidationMiddleware` short-circuits, the timing wrapper still reaches its post-`await` block on the way out and stamps the elapsed time.
+
+### The `record with` enrichment pattern
+
+`TextReport` is a record. Records support `with` expressions to produce a copy with selected fields changed. To rewrite only the `Elapsed` field, the wrapper does `response with { Elapsed = ... }` and assigns the new instance back to `context.Response`. The original record is left untouched; nothing mutates in place.
+
+This pattern is broadly useful in any pipeline whose response is a record — wrap, observe, enrich.
+
+The logic lives outside the class middleware on purpose. It is pre/post symmetry around the entire chain. Pulling it into a class middleware would work, but the delegate form makes the structure obvious in one place and avoids an extra file for what is genuinely a one-off transformation.
 
 ## DataKeys — why the string keys live in a static class
 
@@ -309,13 +332,15 @@ internal static class DataKeys
 
 `context.Data` is a `Dictionary<string, object>` (allocated lazily on first access). Inter-middleware sharing therefore happens through string keys. `DataKeys` exists so those strings live in *one* place rather than scattered across the middleware files.
 
-A small benefit: when you read `NormalizeMiddleware` and see `context.Data[DataKeys.Normalized] = normalized;`, the constant name documents the intent, and `Find All References` on `DataKeys.Normalized` immediately surfaces every reader and every writer. If you later decide to namespace the keys ("text.normalized" vs "html.normalized") or to migrate to typed feature objects, the change is one constant per key.
+A small benefit: when reading `NormalizeMiddleware` and seeing `context.Data[DataKeys.Normalized] = normalized;`, the constant name documents the intent, and `Find All References` on `DataKeys.Normalized` immediately surfaces every reader and every writer. If you later decide to namespace the keys ("text.normalized" vs "html.normalized") or migrate to typed feature objects, the change is one constant per key.
 
 ## How the shape supports testing
 
 `Sample.Cli.Tests` shows two complementary testing styles, both enabled by the `CreateBuilder` / `Configure` split.
 
-The first style is **direct invocation against the built handler** — `PipelineTests` constructs a real handler with `Pipeline.Build([])` and calls `InvokeAsync` against it. This exercises the production pipeline end-to-end, including all real services. It is the right tool when the question is "does the whole pipeline work?":
+### Direct invocation against the built handler
+
+`PipelineTests` constructs a real handler with `Pipeline.Build([])` and calls `InvokeAsync` against it. This exercises the production pipeline end-to-end, including all real services. It is the right tool when the question is "does the whole pipeline work?":
 
 ```csharp
 [Fact]
@@ -331,16 +356,20 @@ public async Task ValidInputProducesFullReportAsync()
 }
 ```
 
-The second style uses **`PlumberApplicationFactory<TReq, TRes>`** — `FactoryTests` constructs the factory by passing the `CreateBuilder` and `Configure` methods directly:
+### `PlumberApplicationFactory<TReq, TRes>`
+
+`FactoryTests` constructs the factory by passing the `CreateBuilder` and `Configure` methods directly:
 
 ```csharp
 private static PlumberApplicationFactory<string, TextReport> CreateFactory() =>
     new(Pipeline.CreateBuilder, Pipeline.Configure);
 ```
 
-The factory holds references to both halves and only invokes them when `CreateHandler()` (or `InvokeAsync(...)`) is called. Between construction and that first call, tests can register hooks — `WithServices`, `WithBuilder`, `WithLogging`, `WithConfiguration`, `WithInMemorySettings` — that the factory weaves into the builder before calling `Build()`. That is the moment the split into `CreateBuilder` and `Configure` pays off: the factory needs to slip its hooks in *between* the un-built builder and the built handler, and the only way to do that without rebuilding the application's whole pipeline configuration is to keep the two halves as separate methods.
+The factory holds references to both halves and only invokes them when `CreateHandler()` (or `InvokeAsync(...)`) is called. Between construction and that first call, tests register hooks — `WithServices`, `WithBuilder`, `WithLogging`, `WithConfiguration`, `WithInMemorySettings` — that the factory weaves into the builder before calling `Build()`.
 
-The full `PlumberApplicationFactory` surface — every `With*` hook, the `CreateHandler` idempotency rule, the freeze-after-create semantics — is documented on the [PlumberApplicationFactory](PlumberApplicationFactory) page. The [Testing](Testing) page covers the broader strategy of when to reach for the factory versus direct invocation.
+That is the moment the split pays off: the factory slips its hooks in *between* the un-built builder and the built handler, and the only way to do that without rebuilding the application's whole pipeline configuration is to keep the two halves as separate methods.
+
+The full surface — every `With*` hook, the `CreateHandler` idempotency rule, the freeze-after-create semantics — is on the [PlumberApplicationFactory](PlumberApplicationFactory) page. The [Testing](Testing) page covers the broader strategy of when to reach for the factory versus direct invocation.
 
 ## See also
 

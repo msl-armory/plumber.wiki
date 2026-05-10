@@ -1,8 +1,13 @@
 # Middleware
 
-A middleware is a unit of work in the pipeline. It receives the [`RequestContext<TRequest, TResponse>`](Request-Lifecycle), does something with it, and either calls `next(context)` to continue the chain or returns without calling `next` to short-circuit the rest of the pipeline. The execution model — onion shape, `next` delegate, per-request DI scope — is covered in [Concepts](Concepts).
+A middleware is a unit of work in the pipeline. It receives the [`RequestContext<TRequest, TResponse>`](Request-Lifecycle) — the per-call package carrying the request, response slot, scoped services, and cancellation token — does something with it, and either calls `next(context)` to continue the chain or returns without calling `next` to short-circuit the rest of the pipeline.
 
-Middleware comes in two flavors: a **delegate** registered inline, or a **class** registered by type. Use a delegate when the work is a one-off transformation with no dependencies. Use a class when you need DI, want to test the middleware in isolation, or expect to share it across pipelines.
+The execution model — onion shape, `next` delegate, per-request DI scope — is covered in [Concepts](Concepts).
+
+Middleware comes in two flavors:
+
+- A **delegate** registered inline — best for one-off transformations with no dependencies.
+- A **class** registered by type — best when you need DI, want to test the middleware in isolation, or expect to share it across pipelines.
 
 ## The RequestMiddleware delegate
 
@@ -14,7 +19,9 @@ public delegate Task RequestMiddleware<TRequest, TResponse>(
     where TRequest : notnull;
 ```
 
-Every middleware in the pipeline — delegate or class — is ultimately compiled down to one of these. The "next" middleware passed to your code is itself a `RequestMiddleware<TRequest, TResponse>`; calling it advances the chain by one step. The pipeline is built right-to-left at first invocation: each registered component wraps the next-in-line into a single delegate that the handler invokes.
+Every middleware in the pipeline — delegate or class — is ultimately compiled down to one of these. The "next" middleware passed to your code is itself a `RequestMiddleware<TRequest, TResponse>`; calling it advances the chain by one step.
+
+The pipeline is built right-to-left at first invocation: each registered component wraps the next-in-line into a single delegate that the handler invokes.
 
 ## Delegate middleware
 
@@ -74,13 +81,17 @@ Register with the type-parameter overload:
 handler.Use<NormalizeMiddleware>();
 ```
 
-At registration time, Plumber finds the `InvokeAsync` method by reflection, validates its shape, builds the instance via `ActivatorUtilities.CreateInstance` (passing `next` first), and **compiles the dispatch into an expression tree** — the per-invocation reflection cost is paid once, at registration. Subsequent invocations call the compiled lambda directly.
+### How it dispatches
+
+At registration time, Plumber finds the `InvokeAsync` method by reflection, validates its shape, builds the instance via `ActivatorUtilities.CreateInstance` (passing `next` first), and **compiles the dispatch into an expression tree**. The per-invocation reflection cost is paid once, at registration. Subsequent invocations call the compiled lambda directly.
 
 If the shape doesn't match, registration throws `InvalidOperationException` with a message naming the offending class.
 
 ## Method injection (recommended)
 
-Extra parameters declared on `InvokeAsync` after the required `RequestContext` parameter are resolved from the **per-request scope** — `context.Services` — on every invocation. This is the safe place for `DbContext`, `HttpClient`, `IUnitOfWork`, and anything else with a per-request lifetime:
+Extra parameters declared on `InvokeAsync` after the required `RequestContext` parameter are resolved from the **per-request scope** — `context.Services` — on every invocation.
+
+This is the safe place for `DbContext`, `HttpClient`, `IUnitOfWork`, and anything else with a per-request lifetime:
 
 ```csharp
 internal sealed class TokenizeMiddleware(RequestMiddleware<string, TextReport> next)
@@ -123,9 +134,9 @@ internal sealed class LoggingMiddleware(
 }
 ```
 
-**Use method injection on `InvokeAsync` for scoped or transient services.** The constructor-resolved instance is captured once at registration time and shared across all requests. Capturing a `DbContext` (scoped), an `HttpClient` resolved through `IHttpClientFactory.CreateClient(...)` (transient), or any other request-scoped dependency in the constructor leads to stale data, thread-safety violations, or `ObjectDisposedException` from a dependency disposed at the end of an unrelated request.
+**Use method injection on `InvokeAsync` for scoped or transient services.** The constructor-resolved instance is captured once at registration time and shared across all requests. A `DbContext` (scoped), an `HttpClient` resolved through `IHttpClientFactory.CreateClient(...)` (transient), or any other request-scoped dependency captured in the constructor will give every request the *same* instance — leading to stale data, thread-safety violations, or `ObjectDisposedException` from a dependency disposed at the end of an unrelated request.
 
-The rule of thumb: if you're not sure whether the dependency is registered as a singleton, declare it on `InvokeAsync` — method injection is always safe; constructor injection is only safe when the dependency is genuinely shared.
+The rule of thumb: if you're not sure whether the dependency is registered as a singleton, declare it on `InvokeAsync`. Method injection is always safe; constructor injection is only safe when the dependency is genuinely shared.
 
 ## Generic middleware
 
@@ -221,6 +232,8 @@ The same caveat as plain constructor injection applies: any DI-resolved paramete
 
 `Use` calls register components in order. The first component registered wraps everything else and runs first on the way in (and last on the way out). The order is exactly what you'd expect from reading the registrations top to bottom.
 
+### Lazy composition
+
 The pipeline itself is built **lazily** — composition happens on the first `InvokeAsync` call, not at `Build()` time. That's when the registered components are wrapped together right-to-left into a single delegate, and that's when the order freezes. After that point, calling `Use` throws:
 
 ```csharp
@@ -231,9 +244,9 @@ await handler.InvokeAsync(request);   // pipeline built, order frozen
 handler.Use<Late>();                  // throws InvalidOperationException
 ```
 
-Configure all your middleware before the first invocation. The `Configure` method in the [`CreateBuilder`/`Configure` pattern](Building-A-Pipeline#the-createbuilderconfigure-pattern) exists partly for this reason: it gives you a single place to add every `Use` call, called once before any traffic flows through the handler.
+Configure all your middleware before the first invocation. The `Configure` method in the [`CreateBuilder`/`Configure` pattern](Building-A-Pipeline#the-createbuilderconfigure-pattern) — a convention that puts builder setup and `Use` calls in two named methods — gives you a single place to add every `Use` call, called once before any traffic flows through the handler.
 
-The lazy-build also means that `Use` works on host-mode handlers built via `RequestHandler.Create(serviceProvider)` (see [Advanced](Advanced)) — the same ordering rules apply.
+The lazy-build also means that `Use` works on host-mode handlers built via `RequestHandler.Create(serviceProvider)` — see [Advanced](Advanced) for the host-integration entry point. The same ordering rules apply.
 
 ## See also
 
