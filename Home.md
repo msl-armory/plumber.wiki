@@ -1,6 +1,9 @@
+![Plumber](https://raw.githubusercontent.com/marklauter/plumber/main/images/plumber.comic.small.png "Plumber")
+![MSL Armory](https://raw.githubusercontent.com/marklauter/plumber/main/images/msl.armory.small.png "MSL Armory")
+
 # Plumber
 
-![Plumber Logo](https://raw.githubusercontent.com/marklauter/plumber/main/images/plumber.png "Plumber Logo")
+*Another weapon from the MSL Armory*
 
 Middleware pipelines for host-free .NET projects. The same shape ASP.NET Core gives web apps — request, response, a chain of steps with DI and configuration — for console apps, AWS Lambdas, Azure Functions, queue consumers, file processors, and anything else that lives outside a host.
 
