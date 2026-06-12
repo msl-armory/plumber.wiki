@@ -8,7 +8,7 @@ The strategy lives here. The mechanical surface of the testing factory lives on 
 
 Per-middleware unit tests — instantiate the class, call `InvokeAsync` with a hand-rolled `RequestContext`, assert — work fine for a single piece of branching logic. They leave a category of bugs uncovered:
 
-- **Ordering.** A `LoggingMiddleware` registered after `ValidationMiddleware` won't see the validation rejection. A timing wrapper registered after the work it's meant to time produces a near-zero `Elapsed`. Unit tests that build middleware in isolation can't catch ordering mistakes.
+- **Ordering.** A `LoggingMiddleware` registered after `ValidationMiddleware` won't see the validation rejection. A timing wrapper registered after the work it's meant to time produces a near-zero `Elapsed`. Unit tests that build middleware in isolation can't catch ordering mistakes; [pipeline composition asserts](#pipeline-composition) catch them from registration metadata alone.
 - **Service registrations.** Class middleware constructed by Plumber pulls dependencies from the DI container. Forgetting to register `ITokenizer` produces a runtime exception on first invocation, not at compile time. A whole-pipeline test catches it.
 - **Configuration plumbing.** If `TokenizerOptions` is meant to be bound from `appsettings.json`, a test that hand-constructs the options doesn't exercise the binding. Build the real pipeline and the binding either works or it throws.
 - **Cross-middleware state.** Middleware that reads `context.Data["tokens"]` depends on an earlier middleware writing it under that exact key. Constants help (`DataKeys`), but tests that exercise the chain catch the typos constants can't.
@@ -214,6 +214,29 @@ Caller cancellation surfaces as `OperationCanceledException`. Handler timeouts s
 ### Timeouts and elapsed time
 
 For deterministic timing, register `FakeTimeProvider` (see below). Without it, `Elapsed` reflects wall-clock time and tests for "took less than 50ms" produce flaky CI runs.
+
+### Pipeline composition
+
+`RequestHandler.Middleware` exposes the registration list as metadata, so a test asserts middleware order from registration alone — the pipeline never runs:
+
+```csharp
+[Fact]
+public void PipelineRegistersMiddlewareInOrder()
+{
+    using var factory = new PlumberApplicationFactory<string, TextReport>(
+        Pipeline.CreateBuilder,
+        Pipeline.Configure);
+
+    Assert.Collection(
+        factory.CreateHandler().Middleware,
+        m => Assert.Equal(typeof(ValidationMiddleware), m.MiddlewareType),
+        m => Assert.Equal(typeof(NormalizeMiddleware), m.MiddlewareType),
+        m => Assert.Equal(typeof(TokenizeMiddleware), m.MiddlewareType),
+        m => Assert.Equal(typeof(ReportMiddleware), m.MiddlewareType));
+}
+```
+
+A delegate slot asserts by display name: `m => Assert.Equal(MiddlewareDescriptor.DelegateDisplayName, m.DisplayName)`. Descriptor semantics live on [Middleware](Middleware#inspecting-registrations).
 
 ## A note on `FakeTimeProvider`
 

@@ -248,6 +248,19 @@ Configure all your middleware before the first invocation. The `Configure` metho
 
 The lazy-build also means that `Use` works on host-mode handlers built via `RequestHandler.Create(serviceProvider)` — see [Advanced](Advanced) for the host-integration entry point. The same ordering rules apply.
 
+### Inspecting registrations
+
+`RequestHandler<TRequest, TResponse>.Middleware` exposes one `MiddlewareDescriptor` per registration, in registration order — index 0 is the outermost middleware, the first to see a request:
+
+```csharp
+public sealed record MiddlewareDescriptor(Type? MiddlewareType, string DisplayName);
+```
+
+- Class registrations (`Use<T>()`) carry the middleware type in `MiddlewareType`; `DisplayName` is the type name.
+- Delegate registrations have a `null` `MiddlewareType`; `DisplayName` is the method name for method groups and `MiddlewareDescriptor.DelegateDisplayName` (`"<delegate>"`) for lambdas.
+
+The descriptors are metadata: the component delegates and the compiled pipeline stay private. The list remains readable after the pipeline freezes on first `InvokeAsync`. Its main consumer is tests — [Testing](Testing#pipeline-composition) shows the assertion pattern.
+
 ## See also
 
 - [Building a pipeline](Building-A-Pipeline) — builder configuration, `Build()`, multiple builds
