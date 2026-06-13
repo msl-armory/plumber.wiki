@@ -21,8 +21,9 @@
 - [Serilog Extensions](Serilog-Extensions)
 - [RequestLoggerOptions](Request-Logger-Options)
 
-**OpenTelemetry Extensions**
-- *(planned — lands with the v4 port)*
+**Diagnostics**
+- [Diagnostics](Diagnostics)
+- [Diagnostics options](Diagnostics-Options)
 
 **Recipes**
 - [AWS Lambda — API Gateway](Recipe-Aws-Lambda-Api-Gateway)
@@ -37,4 +38,4 @@
 - [Configuration reload](Recipe-Configuration-Reload)
 
 ---
-[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/) · [NuGet — Serilog](https://www.nuget.org/packages/MSL.Plumber.Serilog.Extensions/)
+[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/) · [NuGet — Serilog](https://www.nuget.org/packages/MSL.Plumber.Serilog.Extensions/) · [NuGet — Diagnostics](https://www.nuget.org/packages/MSL.Plumber.Diagnostics/)

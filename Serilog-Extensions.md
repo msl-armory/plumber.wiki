@@ -18,7 +18,7 @@ The package is two calls that split across the builder and the handler: `AddSeri
 
 ```csharp
 using Plumber;
-using Plumber.Serilog.Extensions;
+using Plumber.Serilog;
 using Serilog;
 using Serilog.Formatting.Compact;
 

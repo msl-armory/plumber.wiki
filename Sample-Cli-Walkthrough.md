@@ -65,25 +65,21 @@ internal static class Pipeline
                 new($"{TokenizerOptions.SectionName}:{nameof(TokenizerOptions.RemoveEmptyEntries)}", TokenizerOptions.Defaults.RemoveEmptyEntries.ToString()),
                 new($"{TokenizerOptions.SectionName}:{nameof(TokenizerOptions.TrimEntries)}", TokenizerOptions.Defaults.TrimEntries.ToString()),
             ]))
-            .ConfigureLogging(logging => logging
-                .SetMinimumLevel(LogLevel.Information)
-                .AddSimpleConsole(o =>
-                {
-                    o.SingleLine = true;
-                    o.IncludeScopes = false;
-                }))
+            .ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Information))
             .ConfigureServices((services, configuration) =>
             {
                 var options = configuration.GetSection(TokenizerOptions.SectionName).Get<TokenizerOptions>()
                     ?? TokenizerOptions.Defaults;
                 _ = services
                     .AddSerilogRequestLogging<string, TextReport>(logger => logger.WriteTo.Console(new CompactJsonFormatter()))
+                    .AddPlumberDiagnostics<string, TextReport>()
                     .AddSingleton(options)
                     .AddSingleton<ITokenizer, WhitespaceTokenizer>();
             });
 
     public static RequestHandler<string, TextReport> Configure(RequestHandler<string, TextReport> handler) =>
         handler
+            .UseRequestDiagnostics()
             .UseSerilogRequestLogging()
             .Use(async (context, next) =>
             {
@@ -114,7 +110,13 @@ Three observations:
 
 ### Serilog request logging
 
-`Pipeline` wires in [Serilog request logging](Serilog-Extensions) across both halves: `AddSerilogRequestLogging<string, TextReport>(...)` in `CreateBuilder` registers the logger and options, and `UseSerilogRequestLogging()` in `Configure` adds the middleware as the first — outermost — layer of the pipeline. Every run emits one structured event per request, carrying the request id, the elapsed time, and the current trace ids, through the `CompactJsonFormatter` console sink. The [Serilog Extensions](Serilog-Extensions) page covers the options surface.
+`Pipeline` wires in [Serilog request logging](Serilog-Extensions) across both halves: `AddSerilogRequestLogging<string, TextReport>(...)` in `CreateBuilder` registers the logger and options, and `UseSerilogRequestLogging()` in `Configure` adds the middleware near the outer edge, just inside the diagnostics middleware. Every run emits one structured event per request, carrying the request id, the elapsed time, and the current trace ids, through the `CompactJsonFormatter` console sink. The [Serilog Extensions](Serilog-Extensions) page covers the options surface.
+
+`ConfigureLogging` sets only the minimum level — no console provider. Registering Serilog through `AddSerilogRequestLogging` is what gives `ILogger<T>` (the logger `NormalizeMiddleware` injects) a home; the structured request log is Serilog's job, so a second Microsoft.Extensions.Logging console provider would only duplicate it.
+
+### Diagnostics
+
+`Pipeline` also wires in [OpenTelemetry tracing and metrics](Diagnostics): `AddPlumberDiagnostics<string, TextReport>()` in `CreateBuilder` registers the options, and `UseRequestDiagnostics()` in `Configure` adds the tracing and metrics middleware as the outermost layer — so the span and the request metrics wrap the whole pipeline, Serilog logging included. The middleware emit through the BCL `ActivitySource` and `Meter`; `Program.cs` builds the host-free OpenTelemetry SDK providers (`Telemetry.CreateTracerProvider()` / `CreateMeterProvider()`) that subscribe to them and export to the console. The [Diagnostics](Diagnostics) page covers the collection and options surface.
 
 ### A note on the configuration callback
 
@@ -133,6 +135,8 @@ var input = args.Length > 0
     ? string.Join(' ', args)
     : await Console.In.ReadToEndAsync();
 
+using var tracerProvider = Telemetry.CreateTracerProvider();
+using var meterProvider = Telemetry.CreateMeterProvider();
 using var handler = Pipeline.Build(args);
 var report = await handler.InvokeAsync(input);
 
