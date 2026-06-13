@@ -53,7 +53,7 @@ Console.WriteLine(greeting); // Hello, World!
 
 - [Pipeline](Building-A-Pipeline) (`MSL.Plumber.Pipeline`) — the core builder, handler, middleware, and request context.
 - [Testing](Testing) (`MSL.Plumber.Pipeline.Testing`) — `PlumberApplicationFactory` for exercising a real pipeline in tests.
-- Serilog Extensions (`MSL.Plumber.Serilog.Extensions`) — per-request Serilog request logging. *Planned.*
+- [Serilog Extensions](Serilog-Extensions) (`MSL.Plumber.Serilog.Extensions`) — per-request Serilog request logging.
 - OpenTelemetry Extensions (`MSL.Plumber.OpenTelemetry.Extensions`) — tracing and metrics middleware. *Planned.*
 
 ## Scope of this wiki

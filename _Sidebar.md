@@ -18,7 +18,8 @@
 - [PlumberApplicationFactory](PlumberApplicationFactory)
 
 **Serilog Extensions**
-- *(planned — lands with the v4 port)*
+- [Serilog Extensions](Serilog-Extensions)
+- [RequestLoggerOptions](Request-Logger-Options)
 
 **OpenTelemetry Extensions**
 - *(planned — lands with the v4 port)*
@@ -36,4 +37,4 @@
 - [Configuration reload](Recipe-Configuration-Reload)
 
 ---
-[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/)
+[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/) · [NuGet — Serilog](https://www.nuget.org/packages/MSL.Plumber.Serilog.Extensions/)
