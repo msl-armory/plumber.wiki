@@ -545,18 +545,15 @@ public sealed class SyncPipelineTests
 
         await factory.InvokeAsync(new SyncRequest(Since: null));
 
-        // assert against the same in-memory database over a fresh context;
-        // the database lives as long as the connection stays open
-        var options = new DbContextOptionsBuilder<MyDbContext>()
-            .UseSqlite(connection)
-            .Options;
-        using var db = new MyDbContext(options);
+        // assert through the pipeline's own provider — DbContext is scoped, so scope first
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyDbContext>();
         Assert.Equal(2, await db.Records.CountAsync());
     }
 }
 ```
 
-The assertion goes through a fresh `MyDbContext` over the test's own connection — the factory exposes no service provider, so the test reads the database directly rather than resolving the pipeline's `DbContext`.
+The assertion resolves the pipeline's own `MyDbContext` through [`factory.Services`](PlumberApplicationFactory#services) — scope first, since `DbContext` is scoped.
 
 Expose `SharedBuilder<TRequest>` as `internal` if your test project has `InternalsVisibleTo` (the sample declares it `private`), and the test reuses the production wiring directly. Full guidance lives in [Testing](Testing) — strategy, fixtures, and helpers — and [PlumberApplicationFactory](PlumberApplicationFactory) — the test factory's full surface.
 

@@ -196,6 +196,28 @@ var second = await handler.InvokeAsync("world");
 
 That avoids the per-call dictionary lookup `InvokeAsync` does to find the cached handler — minor, but worth knowing for benchmark suites.
 
+## Services
+
+```csharp
+public IServiceProvider Services { get; }
+```
+
+The root `IServiceProvider` of the built pipeline — the WAF analog of `factory.Services`. Accessing it builds the handler and freezes the hooks, exactly like `CreateHandler()`.
+
+Resolve singletons directly. For scoped services — a `DbContext` is the canonical case — create a scope first; resolving scoped services from the root provider produces captive dependencies:
+
+```csharp
+await factory.InvokeAsync(new SyncRequest(Since: null));
+
+using var scope = factory.Services.CreateScope();
+var db = scope.ServiceProvider.GetRequiredService<MyDbContext>();
+Assert.Equal(2, await db.Records.CountAsync());
+```
+
+This is the assertion path for state the pipeline wrote to its own services. State held by the test (an in-memory SQLite connection, a stub's recorded calls) is asserted on directly — no provider required.
+
+Accessing `Services` after the factory is disposed throws `ObjectDisposedException`.
+
 ## Disposal
 
 `PlumberApplicationFactory<TReq, TRes>` is `IDisposable` and `IAsyncDisposable`. Wrap it in `using` — or `await using` when the pipeline registers services that implement only `IAsyncDisposable`:
