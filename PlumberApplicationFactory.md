@@ -198,7 +198,7 @@ That avoids the per-call dictionary lookup `InvokeAsync` does to find the cached
 
 ## Disposal
 
-`PlumberApplicationFactory<TReq, TRes>` is `IDisposable`. Wrap it in `using`:
+`PlumberApplicationFactory<TReq, TRes>` is `IDisposable` and `IAsyncDisposable`. Wrap it in `using` — or `await using` when the pipeline registers services that implement only `IAsyncDisposable`:
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -208,9 +208,9 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
 
 Disposal:
 
-1. Disposes the cached handler (if `CreateHandler()` was ever called).
-2. The handler's `Dispose` disposes the service provider it owns.
-3. The service provider transitively disposes the `IConfiguration` (registered as a singleton during `Build()`) and any other `IDisposable` services it constructed.
+1. Disposes the cached handler (if `CreateHandler()` was ever called); `DisposeAsync` flows through the handler's `DisposeAsync`.
+2. The handler disposes the service provider it owns.
+3. The service provider transitively disposes the `IConfiguration` (registered as a singleton during `Build()`) and any other disposable services it constructed — the async path also handles services that implement only `IAsyncDisposable`.
 
 If `CreateHandler()` was unused over the factory's lifetime, disposal is a no-op — there's no handler to dispose and no provider to clean up.
 

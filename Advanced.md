@@ -34,6 +34,8 @@ The handler does **not** take ownership of the supplied `IServiceProvider`. When
 - The handler marks itself disposed (so further `InvokeAsync` and `Use` calls throw `ObjectDisposedException`).
 - The provider is left untouched.
 
+`DisposeAsync` follows the same rule — in host mode the externally-owned provider is never disposed.
+
 That's the right behavior — the host built the provider and the host disposes it. Wrapping the handler in `using` is still correct (it nulls the handler's internal references and prevents accidental reuse), but it doesn't tear down the host.
 
 ### Service provider requirements

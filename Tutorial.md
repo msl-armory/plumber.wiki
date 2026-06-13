@@ -89,7 +89,7 @@ Three pieces are doing the work:
 2. `handler.Use(...)` registers a delegate middleware. It receives the `RequestContext<string, string>` and a `next` delegate; calling `next(context)` continues the pipeline. (At the end of the chain Plumber installs a built-in terminal middleware that simply returns, so `next(context)` is always safe to call.)
 3. `handler.InvokeAsync(input)` runs the chain and returns whatever any middleware assigned to `context.Response`.
 
-`RequestHandler<TRequest, TResponse>` is `IDisposable` — wrap it in a `using` declaration so the service provider it owns is cleaned up when the program exits.
+`RequestHandler<TRequest, TResponse>` is `IDisposable` — wrap it in a `using` declaration so the service provider it owns is cleaned up when the program exits. (It is also `IAsyncDisposable`; reach for `await using` once you register services that implement only `IAsyncDisposable`.)
 
 Run it:
 

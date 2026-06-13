@@ -73,7 +73,7 @@ RequestHandlerBuilder<TReq, TRes> ConfigureConfiguration(
 A typical pick-and-mix call site:
 
 ```csharp
-var env = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Development";
+var env = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production";
 
 var builder = RequestHandlerBuilder
     .Create<MyRequest, MyResponse>(args)
@@ -109,9 +109,11 @@ RequestHandlerBuilder<TReq, TRes> AddDefaultConfigurationSources();
 It registers:
 
 - `appsettings.json` (optional, reload on change)
-- `appsettings.{ENV}.json` (optional, reload on change), where `{ENV}` is `DOTNET_ENVIRONMENT` or `Development` if unset
+- `appsettings.{ENV}.json` (optional, reload on change), where `{ENV}` is `DOTNET_ENVIRONMENT` or `Production` if unset
 - `DOTNET_`-prefixed environment variables
 - All environment variables
+
+The `Production` fallback matches the .NET host convention — an unconfigured machine gets the locked-down configuration. Set `DOTNET_ENVIRONMENT=Development` on dev machines to load `appsettings.Development.json`. (Plumber v3 fell back to `Development`; see [Migration](Migration#adddefaultconfigurationsources-defaults-to-production).)
 
 It deliberately **excludes** user secrets — those are a development-time convenience tied to a `UserSecretsId` that the builder can't infer for you. Call `AddUserSecrets<T>()` explicitly with a type from your assembly when you want them:
 
@@ -198,12 +200,14 @@ The `timeout` argument applies per-request. Every `InvokeAsync` call gets a time
 
 ### Disposal
 
-`RequestHandler<TRequest, TResponse>` is `IDisposable`. Wrap it in `using` so the service provider it built — and any file watchers, scoped disposables, or the `IConfiguration` itself — gets cleaned up:
+`RequestHandler<TRequest, TResponse>` is `IDisposable` and `IAsyncDisposable`. Wrap it in `using` — or `await using` when registered services implement only `IAsyncDisposable` — so the service provider it built, and any file watchers, scoped disposables, or the `IConfiguration` itself, gets cleaned up:
 
 ```csharp
 using var handler = builder.Build(TimeSpan.FromSeconds(30));
 var response = await handler.InvokeAsync(request);
 ```
+
+The per-request DI scope is disposed asynchronously on every invocation, so scoped services that implement only `IAsyncDisposable` work without ceremony. `DisposeAsync` on the handler extends the same treatment to singletons.
 
 ## Multiple Build() calls
 

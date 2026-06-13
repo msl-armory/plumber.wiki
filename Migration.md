@@ -1,6 +1,38 @@
 # Migration
 
-Major-version migrations for Plumber. Sections are appended as new majors ship; older sections stay for historical reference.
+Major-version migrations for Plumber, newest first. Sections accumulate as new majors ship; older sections stay for historical reference.
+
+## v3.x to v4.x
+
+v4 changes two behaviors; most code compiles unchanged.
+
+### `AddDefaultConfigurationSources` defaults to `Production`
+
+v3 loaded `appsettings.Development.json` when `DOTNET_ENVIRONMENT` was unset. v4 defaults to `Production`, matching the .NET host convention — an unconfigured machine gets the locked-down configuration, and developers opt in to dev settings.
+
+Set the variable on machines that should keep loading Development config:
+
+```bash
+export DOTNET_ENVIRONMENT=Development
+```
+
+Only `AddDefaultConfigurationSources()` reads the variable — explicit `AddJsonFile` calls load whatever file you name. See [Building a pipeline](Building-A-Pipeline#adddefaultconfigurationsources) for the full source list.
+
+### Disposal is async-aware
+
+`RequestHandler<TRequest, TResponse>` and `PlumberApplicationFactory<TRequest, TResponse>` implement `IAsyncDisposable` alongside `IDisposable`, and the per-request DI scope is disposed asynchronously. Services that implement only `IAsyncDisposable` now dispose correctly; in v3 they threw `InvalidOperationException` at scope or provider teardown.
+
+```csharp
+// v3
+using var handler = builder.Build();
+```
+
+```csharp
+// v4 — prefer await using in async contexts
+await using var handler = builder.Build();
+```
+
+`using` remains valid when every registered disposable implements `IDisposable`. Host-mode handlers built via `RequestHandler.Create(IServiceProvider)` keep their ownership contract — `Dispose` and `DisposeAsync` both leave the externally-owned provider untouched.
 
 ## v2.x to v3.x
 

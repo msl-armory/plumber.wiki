@@ -69,7 +69,7 @@ Call `AddJsonFile("appsettings.json", optional: true)` on the builder explicitly
 
 v3 configuration is opt-in — nothing is loaded automatically except the command-line args appended at `Build()` time.
 
-For the conventional set (`appsettings.json`, `appsettings.{ENV}.json`, `DOTNET_*` env vars, all env vars), call `AddDefaultConfigurationSources()`. User secrets remain opt-in via `AddUserSecrets<T>()`.
+For the conventional set (`appsettings.json`, `appsettings.{ENV}.json`, `DOTNET_*` env vars, all env vars), call `AddDefaultConfigurationSources()`. `{ENV}` is `DOTNET_ENVIRONMENT`, defaulting to `Production` when unset. User secrets remain opt-in via `AddUserSecrets<T>()`.
 
 ### Can I add middleware after the pipeline has been invoked?
 

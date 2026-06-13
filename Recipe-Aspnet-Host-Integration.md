@@ -192,7 +192,7 @@ public sealed class ProcessController(
 
 The host owns the `IServiceProvider`. Plumber's host-mode handler does not.
 
-In `RequestHandler<TRequest, TResponse>`, the `ownsProvider` flag is `false` for handlers built via `RequestHandler.Create(IServiceProvider)`. `Dispose` flips the `disposed` bit but leaves the provider alone. When the host shuts down, it disposes its own provider, which transitively disposes the singleton handler registration.
+In `RequestHandler<TRequest, TResponse>`, the `ownsProvider` flag is `false` for handlers built via `RequestHandler.Create(IServiceProvider)`. `Dispose` (and `DisposeAsync`) flips the `disposed` bit but leaves the provider alone. When the host shuts down, it disposes its own provider, which transitively disposes the singleton handler registration.
 
 Practically:
 
