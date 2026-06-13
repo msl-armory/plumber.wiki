@@ -6,7 +6,7 @@ For wiring and logging behavior, see [Serilog Extensions](Serilog-Extensions). T
 
 ## Supplying options
 
-Two paths, covered on [Serilog Extensions](Serilog-Extensions#configuring): an inline `Action<RequestLoggerOptions<TRequest, TResponse>>` passed to `UseSerilogRequestLogging` (takes precedence), or a `Configure<RequestLoggerOptions<TRequest, TResponse>>(...)` registration resolved from the container as `IOptions<T>`. With neither, the middleware runs on the defaults below.
+Three paths, covered on [Serilog Extensions](Serilog-Extensions#configuring): the `configureOptions` parameter on `AddSerilogRequestLogging`, an inline `Action<RequestLoggerOptions<TRequest, TResponse>>` passed to `UseSerilogRequestLogging` (takes precedence), or a `Configure<RequestLoggerOptions<TRequest, TResponse>>(...)` registration resolved from the container as `IOptions<T>`. With none, the middleware runs on the defaults below.
 
 ## Properties
 

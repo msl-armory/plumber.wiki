@@ -77,12 +77,14 @@ internal static class Pipeline
                 var options = configuration.GetSection(TokenizerOptions.SectionName).Get<TokenizerOptions>()
                     ?? TokenizerOptions.Defaults;
                 _ = services
+                    .AddSerilogRequestLogging<string, TextReport>(logger => logger.WriteTo.Console(new CompactJsonFormatter()))
                     .AddSingleton(options)
                     .AddSingleton<ITokenizer, WhitespaceTokenizer>();
             });
 
     public static RequestHandler<string, TextReport> Configure(RequestHandler<string, TextReport> handler) =>
         handler
+            .UseSerilogRequestLogging()
             .Use(async (context, next) =>
             {
                 var start = DateTime.UtcNow;
@@ -109,6 +111,10 @@ Three observations:
 **`Configure` takes a built handler and returns it.** The middleware chain is registered with `.Use(...)` calls. It returns the same handler instance — `.Use()` is fluent. The `[SuppressMessage]` attribute acknowledges an IDisposable-analyzer warning: the returned handler "looks like" a new instance to the analyzer, but it isn't.
 
 **`Build` composes the two halves** — `Configure(CreateBuilder(args).Build())`. This is what `Program.cs` calls. The split is invisible to a normal run; it pays for itself only at test time.
+
+### Serilog request logging
+
+`Pipeline` wires in [Serilog request logging](Serilog-Extensions) across both halves: `AddSerilogRequestLogging<string, TextReport>(...)` in `CreateBuilder` registers the logger and options, and `UseSerilogRequestLogging()` in `Configure` adds the middleware as the first — outermost — layer of the pipeline. Every run emits one structured event per request, carrying the request id, the elapsed time, and the current trace ids, through the `CompactJsonFormatter` console sink. The [Serilog Extensions](Serilog-Extensions) page covers the options surface.
 
 ### A note on the configuration callback
 
@@ -290,7 +296,7 @@ Like `ValidationMiddleware`, it stamps `Elapsed: TimeSpan.Zero` and lets the tim
 
 ## The timing wrapper
 
-The first `.Use(...)` call in `Pipeline.Configure` is a delegate, not a class — it wraps the entire chain to measure elapsed time:
+A `.Use(...)` delegate, registered right after the Serilog logger, wraps the rest of the chain to measure elapsed time:
 
 ```csharp
 .Use(async (context, next) =>
@@ -308,7 +314,7 @@ It demonstrates two things.
 
 ### The onion model in one method
 
-Code before `await next(context)` runs going in (it captures `start`); code after runs coming back out (it computes `Elapsed` and rewrites the response). The wrapper is registered *first*, so it sits at the *outermost* layer of the onion — it sees every other middleware's contribution, including any short-circuit.
+Code before `await next(context)` runs going in (it captures `start`); code after runs coming back out (it computes `Elapsed` and rewrites the response). The wrapper is registered before the class middleware — just inside the Serilog logger — so it sits near the outer layer of the onion and sees every class middleware's contribution, including any short-circuit.
 
 That is why `ShortCircuitStillRecordsElapsedAsync` in the test project passes: when `ValidationMiddleware` short-circuits, the timing wrapper still reaches its post-`await` block on the way out and stamps the elapsed time.
 

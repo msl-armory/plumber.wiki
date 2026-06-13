@@ -14,21 +14,18 @@ The package targets .NET 10 and references the core `MSL.Plumber.Pipeline` packa
 
 ## Wiring it up
 
-The middleware resolves Serilog's `ILogger` and `DiagnosticContext` from the pipeline's service provider, so register Serilog in `ConfigureServices` with `AddSerilog` before you register the middleware:
+The package is two calls that split across the builder and the handler: `AddSerilogRequestLogging` registers what the middleware needs, and `UseSerilogRequestLogging` adds the middleware to the pipeline.
 
 ```csharp
 using Plumber;
 using Plumber.Serilog.Extensions;
-using Microsoft.Extensions.DependencyInjection;
 using Serilog;
-
-Log.Logger = new LoggerConfiguration()
-    .Enrich.FromLogContext()
-    .WriteTo.Console()
-    .CreateLogger();
+using Serilog.Formatting.Compact;
 
 using var handler = RequestHandlerBuilder.Create<MyRequest, MyResponse>()
-    .ConfigureServices((services, _) => services.AddSerilog(Log.Logger))
+    .ConfigureServices((services, _) =>
+        services.AddSerilogRequestLogging<MyRequest, MyResponse>(
+            logger => logger.WriteTo.Console(new CompactJsonFormatter())))
     .Build()
     .UseSerilogRequestLogging()
     .Use<ValidationMiddleware>()
@@ -37,7 +34,9 @@ using var handler = RequestHandlerBuilder.Create<MyRequest, MyResponse>()
 var response = await handler.InvokeAsync(request);
 ```
 
-`AddSerilog` (from `Serilog.Extensions.Hosting`) registers both the `ILogger` and the `DiagnosticContext` the middleware needs. Skip it and the middleware throws on first invocation when those dependencies fail to resolve.
+`AddSerilogRequestLogging<TRequest, TResponse>` registers Serilog's `ILogger` and `DiagnosticContext` and the `RequestLoggerOptions` infrastructure in one call — which is what makes the parameterless `UseSerilogRequestLogging()` self-sufficient. You build the logger inline through the `Action<LoggerConfiguration>`, so there's no static `Log.Logger` to set up. In the [CreateBuilder/Configure pattern](Building-A-Pipeline#the-createbuilderconfigure-pattern), `AddSerilogRequestLogging` belongs in `CreateBuilder` and `UseSerilogRequestLogging` in `Configure`.
+
+The middleware needs three things in the provider — `ILogger`, `DiagnosticContext`, and `IOptions<RequestLoggerOptions<TRequest, TResponse>>`. `AddSerilogRequestLogging` is the one-call convenience that registers all three; if you already configure Serilog through a host or your own `AddSerilog`, register the options with `AddOptions`/`Configure` and the middleware resolves the rest.
 
 The request type must be a reference type — the extension methods constrain `TRequest : class`.
 
@@ -73,12 +72,13 @@ One completion event then carries `Request`, `Response`, `RequestId`, `Elapsed`,
 
 ## Configuring
 
-Two ways to supply [RequestLoggerOptions](Request-Logger-Options):
+Three ways to supply [RequestLoggerOptions](Request-Logger-Options):
 
-- Inline, per registration — pass an `Action<RequestLoggerOptions<TRequest, TResponse>>` to `UseSerilogRequestLogging`, as above. Inline options take precedence.
+- At registration — pass `configureOptions` to `AddSerilogRequestLogging`, alongside the logger configuration.
+- Inline on the middleware — pass an `Action<RequestLoggerOptions<TRequest, TResponse>>` to `UseSerilogRequestLogging`. Inline options take precedence over anything in the container.
 - From the container — register `Configure<RequestLoggerOptions<MyRequest, MyResponse>>(...)` in `ConfigureServices` and call the parameterless `UseSerilogRequestLogging()`. The middleware resolves them as `IOptions<T>`.
 
-Call the parameterless overload with nothing registered and the middleware runs on the defaults baked into `RequestLoggerOptions`.
+With nothing configured, the middleware runs on the defaults baked into `RequestLoggerOptions`.
 
 ## See also
 
