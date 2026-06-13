@@ -94,7 +94,7 @@ If you've written `app.Use(...)` in a `Program.cs`, you've used this exact shape
 
 Plumber is the same pattern — onion model, `next` delegate, per-request DI scope — applied to a typed `(TRequest, TResponse)` pair instead of `HttpContext`. The mental model transfers wholesale; the typed shape is the only real difference.
 
-(Steve Gordon's [walkthrough of the ASP.NET Core middleware pipeline](https://www.stevejgordon.co.uk/how-is-the-asp-net-core-middleware-pipeline-built) is the original inspiration.)
+(Steve Gordon's [walkthrough of the ASP.NET Core middleware pipeline](https://www.stevejgordon.co.uk/how-is-the-asp-net-core-middleware-pipeline-built) is the original inspiration. New to middleware? Microsoft's [primer](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/?view=aspnetcore-10.0) introduces the concept.)
 
 ### MediatR and command-bus libraries
 
