@@ -420,6 +420,7 @@ The pipeline itself is easy to test; the runtime types around it are the rough e
 
 - .NET 10
 - `MSL.Plumber.Pipeline` 3.0.0
+- `MSL.Plumber.Pipeline.Testing` 3.0.0 (test project)
 - `Microsoft.Azure.Functions.Worker` 2.0.0
 - `Microsoft.Azure.Functions.Worker.Sdk` 2.0.0
 - `Microsoft.Azure.Functions.Worker.Extensions.Http` 3.3.0

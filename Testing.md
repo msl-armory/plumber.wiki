@@ -56,6 +56,12 @@ This is the lowest-overhead option. Take a project reference to `Plumber` and yo
 
 Build your real production pipeline once per test, then swap services or configuration surgically. The factory takes your application's `Pipeline.CreateBuilder` and `Pipeline.Configure` methods, layers `With*` overrides between them, and produces the same handler your production code runs — with a few targeted swaps.
 
+The factory ships in the `MSL.Plumber.Pipeline.Testing` package:
+
+```bash
+dotnet add package MSL.Plumber.Pipeline.Testing
+```
+
 ```csharp
 using Plumber.Testing;
 using Microsoft.Extensions.DependencyInjection;

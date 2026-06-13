@@ -561,6 +561,7 @@ Expose `SharedBuilder<TRequest>` as `internal` if your test project has `Interna
 
 - .NET 10
 - `MSL.Plumber.Pipeline` 3.x
+- `MSL.Plumber.Pipeline.Testing` 3.x (test project)
 - `Microsoft.EntityFrameworkCore.Sqlite` 10.x
 - `Microsoft.Extensions.Http` 10.x
 - `Microsoft.Extensions.Logging.Console` 10.x

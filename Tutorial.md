@@ -876,7 +876,13 @@ cd LogSummary.Tests
 dotnet add reference ../LogSummary/LogSummary.csproj
 ```
 
-Reference `Plumber.Testing` directly from the source repo — it is in preview and not yet on NuGet at the time of writing. See [Testing](Testing) for the current state and the broader testing strategy. Once the package is published, swap the `<ProjectReference>` for `dotnet add package MSL.Plumber.Testing`.
+The factory test below uses `PlumberApplicationFactory`, which ships in its own package. Add it to the test project:
+
+```bash
+dotnet add package MSL.Plumber.Pipeline.Testing
+```
+
+See [Testing](Testing) for the broader testing strategy.
 
 A direct end-to-end test against the built handler is the simplest possible thing:
 

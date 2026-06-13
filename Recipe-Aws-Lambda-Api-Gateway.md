@@ -443,6 +443,7 @@ The factory builds the real pipeline once, swaps `IJwtVerifier` for a stub, and 
 
 - .NET 10
 - `MSL.Plumber.Pipeline` 3.0.0
+- `MSL.Plumber.Pipeline.Testing` 3.0.0 (test project)
 - `Amazon.Lambda.Core` 2.7.0
 - `Amazon.Lambda.Serialization.SystemTextJson` 2.4.5
 - `Amazon.Lambda.APIGatewayEvents` 2.7.2

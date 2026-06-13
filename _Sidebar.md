@@ -27,4 +27,4 @@
 - [File watcher](Recipe-File-Watcher)
 
 ---
-[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/)
+[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/)

@@ -333,6 +333,7 @@ public sealed class FanOutTests
 
 - .NET 10
 - `MSL.Plumber.Pipeline` 3.0.0
+- `MSL.Plumber.Pipeline.Testing` 3.0.0 (test project)
 - `Amazon.Lambda.Core` 2.7.0
 - `Amazon.Lambda.Serialization.SystemTextJson` 2.4.5
 - `Amazon.Lambda.SQSEvents` 2.3.0

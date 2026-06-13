@@ -1,10 +1,18 @@
 # PlumberApplicationFactory
 
-> **Preview** — `Plumber.Testing` lives in the source tree but is not yet published to NuGet. Until it ships, take a project reference to `Plumber.Testing` directly. The API documented here is stable in shape but may evolve before the NuGet release.
-
 `PlumberApplicationFactory<TRequest, TResponse>` wraps your real production pipeline so tests can build it once, swap services or configuration surgically, invoke the pipeline, and dispose everything cleanly when the test ends. The shape is modeled on ASP.NET Core's `WebApplicationFactory<TEntryPoint>`.
 
 For the strategy-level discussion of when to use the factory versus building a handler directly in your test, see [Testing](Testing). This page is the surface reference.
+
+## Installation
+
+The factory ships in the `MSL.Plumber.Pipeline.Testing` package. Add it to your test project:
+
+```bash
+dotnet add package MSL.Plumber.Pipeline.Testing
+```
+
+The package depends on `MSL.Plumber.Pipeline` and releases at the same version. Install the version matching the `MSL.Plumber.Pipeline` reference your application uses.
 
 ## Constructor
 
