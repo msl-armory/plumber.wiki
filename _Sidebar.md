@@ -5,15 +5,23 @@
 - [Tutorial](Tutorial)
 - [Sample.Cli walkthrough](Sample-Cli-Walkthrough)
 
-**Reference**
+**Pipeline (core)**
 - [Building a pipeline](Building-A-Pipeline)
 - [Middleware](Middleware)
 - [Request lifecycle](Request-Lifecycle)
-- [Testing](Testing)
-- [PlumberApplicationFactory](PlumberApplicationFactory)
 - [Advanced](Advanced)
 - [FAQ](FAQ)
 - [Migration](Migration)
+
+**Testing**
+- [Testing](Testing)
+- [PlumberApplicationFactory](PlumberApplicationFactory)
+
+**Serilog Extensions**
+- *(planned — lands with the v4 port)*
+
+**OpenTelemetry Extensions**
+- *(planned — lands with the v4 port)*
 
 **Recipes**
 - [AWS Lambda — API Gateway](Recipe-Aws-Lambda-Api-Gateway)

@@ -47,10 +47,17 @@ Console.WriteLine(greeting); // Hello, World!
 - [File watcher / batch processor](Recipe-File-Watcher)
 - [Configuration reload without a restart](Recipe-Configuration-Reload)
 
-**Migrating from v2.x?** See [Migration](Migration). v3 reshaped the public API around concrete types and explicit configuration; the page covers each break with before/after.
+**Migrating from an earlier version?** See [Migration](Migration). v3 reshaped the public API around concrete types and explicit configuration, and v4 changed configuration defaults and disposal; the page covers each break with before/after.
+
+## The Plumber packages
+
+- [Pipeline](Building-A-Pipeline) (`MSL.Plumber.Pipeline`) — the core builder, handler, middleware, and request context.
+- [Testing](Testing) (`MSL.Plumber.Pipeline.Testing`) — `PlumberApplicationFactory` for exercising a real pipeline in tests.
+- Serilog Extensions (`MSL.Plumber.Serilog.Extensions`) — per-request Serilog request logging. *Planned.*
+- OpenTelemetry Extensions (`MSL.Plumber.OpenTelemetry.Extensions`) — tracing and metrics middleware. *Planned.*
 
 ## Scope of this wiki
 
-These pages document Plumber **v3.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/marklauter/plumber/releases/tag/v2.3.3) for anyone still on the previous line.
+These pages document Plumber **v4.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/marklauter/plumber/releases/tag/v2.3.3) for anyone still on the previous line.
 
 Plumber targets .NET 10. The [README](https://github.com/marklauter/plumber/blob/main/README.md) in the repository root is the canonical short-form reference; this wiki expands on it with beginner content, recipes, and per-type API reference.
