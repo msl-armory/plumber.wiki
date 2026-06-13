@@ -46,7 +46,6 @@ The full set of source-registration methods on the builder:
 ```csharp
 // JSON files
 RequestHandlerBuilder<TReq, TRes> AddJsonFile(string path, bool optional);
-RequestHandlerBuilder<TReq, TRes> AddJsonFile(string path, bool optional, bool reloadOnChange);
 
 // In-memory key/value pairs
 RequestHandlerBuilder<TReq, TRes> AddInMemoryCollection(
@@ -63,7 +62,6 @@ RequestHandlerBuilder<TReq, TRes> SetBasePath(string path);
 RequestHandlerBuilder<TReq, TRes> AddUserSecrets(string secretsid, bool optional);
 RequestHandlerBuilder<TReq, TRes> AddUserSecrets<T>() where T : class;
 RequestHandlerBuilder<TReq, TRes> AddUserSecrets<T>(bool optional) where T : class;
-RequestHandlerBuilder<TReq, TRes> AddUserSecrets<T>(bool optional, bool reloadOnChange) where T : class;
 
 // Escape hatch — call the IConfigurationBuilder extension methods directly
 RequestHandlerBuilder<TReq, TRes> ConfigureConfiguration(
@@ -78,7 +76,7 @@ var env = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Productio
 var builder = RequestHandlerBuilder
     .Create<MyRequest, MyResponse>(args)
     .AddJsonFile("appsettings.json", optional: true)
-    .AddJsonFile($"appsettings.{env}.json", optional: true, reloadOnChange: true)
+    .AddJsonFile($"appsettings.{env}.json", optional: true)
     .AddEnvironmentVariables("MYAPP_")
     .AddInMemoryCollection([
         new("Feature:Enabled", "true"),
@@ -108,8 +106,8 @@ RequestHandlerBuilder<TReq, TRes> AddDefaultConfigurationSources();
 
 It registers:
 
-- `appsettings.json` (optional, reload on change)
-- `appsettings.{ENV}.json` (optional, reload on change), where `{ENV}` is `DOTNET_ENVIRONMENT` or `Production` if unset
+- `appsettings.json` (optional)
+- `appsettings.{ENV}.json` (optional), where `{ENV}` is `DOTNET_ENVIRONMENT` or `Production` if unset
 - `DOTNET_`-prefixed environment variables
 - All environment variables
 
@@ -157,7 +155,7 @@ builder.ConfigureServices((services, _) =>
 
 ### Configuration lifetime
 
-The built `IConfiguration` is registered with the service provider via factory registration, so the DI container owns its lifetime. Disposing the handler disposes the service provider, which transitively disposes the configuration root and any file watchers it created (for example, `AddJsonFile(..., reloadOnChange: true)`).
+The built `IConfiguration` is registered with the service provider via factory registration, so the DI container owns its lifetime. Disposing the handler disposes the service provider, which transitively disposes the configuration root. Configuration is read once at `Build()`; Plumber does not watch files for changes (see [Reloading configuration](#reloading-configuration)).
 
 ## Logging
 
@@ -200,7 +198,7 @@ The `timeout` argument applies per-request. Every `InvokeAsync` call gets a time
 
 ### Disposal
 
-`RequestHandler<TRequest, TResponse>` is `IDisposable` and `IAsyncDisposable`. Wrap it in `using` — or `await using` when registered services implement only `IAsyncDisposable` — so the service provider it built, and any file watchers, scoped disposables, or the `IConfiguration` itself, gets cleaned up:
+`RequestHandler<TRequest, TResponse>` is `IDisposable` and `IAsyncDisposable`. Wrap it in `using` — or `await using` when registered services implement only `IAsyncDisposable` — so the service provider it built, along with scoped disposables and the `IConfiguration` itself, gets cleaned up:
 
 ```csharp
 using var handler = builder.Build(TimeSpan.FromSeconds(30));
@@ -230,6 +228,23 @@ await slow.InvokeAsync(slowRequest);
 Both handlers share the same recipe but are completely independent at runtime. Disposing `fast` doesn't affect `slow`.
 
 The internal copy-into-a-per-build-builder step in `Build()` exists to support exactly this — `ConfigureConfiguration` callbacks and the `AddCommandLine` append apply to a fresh per-build builder, leaving the shared recipe untouched across calls.
+
+## Reloading configuration
+
+Plumber reads configuration once, at `Build()`, and builds the pipeline, the service provider, and bound options from it. It does **not** watch files for changes — a config edit takes effect on the next build, not in the running handler. That's deliberate: host-free workloads (Lambda, containers, CLIs) ship config changes as a new deployment, and an in-place reload that refreshed `IConfiguration` but left the already-built pipeline and singletons stale would be a split-brain.
+
+When a long-running process genuinely needs to pick up changed config without a restart, rebuild and swap — a fresh `Build()` re-reads config from disk:
+
+```csharp
+var handler = Pipeline.Build(args);
+
+// on your own change signal (file watcher, SIGHUP, k8s ConfigMap, admin endpoint, poll):
+var next = Pipeline.Build(args);          // re-reads config
+var old = Interlocked.Exchange(ref handler, next);
+old.Dispose();                            // swap at a quiescent point; not mid-request
+```
+
+You own the trigger and the swap, sized to your concurrency. The [Configuration reload recipe](Recipe-Configuration-Reload) is a complete worked example.
 
 ## The CreateBuilder/Configure pattern
 

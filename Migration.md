@@ -4,7 +4,7 @@ Major-version migrations for Plumber, newest first. Sections accumulate as new m
 
 ## v3.x to v4.x
 
-v4 changes two behaviors; most code compiles unchanged.
+v4 changes three behaviors; most code compiles unchanged.
 
 ### `AddDefaultConfigurationSources` defaults to `Production`
 
@@ -33,6 +33,22 @@ await using var handler = builder.Build();
 ```
 
 `using` remains valid when every registered disposable implements `IDisposable`. Host-mode handlers built via `RequestHandler.Create(IServiceProvider)` keep their ownership contract — `Dispose` and `DisposeAsync` both leave the externally-owned provider untouched.
+
+### `reloadOnChange` support removed
+
+Plumber no longer watches configuration files. The `reloadOnChange` parameter is gone from `AddJsonFile` (the three-arg overload), `AddUserSecrets`, and `AddDefaultConfigurationSources`. In-place file-watching reloaded `IConfiguration` but left the pipeline, provider, and bound options built-once — a split-brain — and it doesn't fit how host-free workloads deploy.
+
+```csharp
+// v3
+.AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
+```
+
+```csharp
+// v4 — drop the argument
+.AddJsonFile("appsettings.json", optional: true)
+```
+
+To pick up changed config in a long-running process, rebuild and swap the handler — a fresh `Build()` re-reads config. See the [Configuration reload recipe](Recipe-Configuration-Reload) and [Building a pipeline → Reloading configuration](Building-A-Pipeline#reloading-configuration).
 
 ## v2.x to v3.x
 
@@ -175,7 +191,7 @@ v2 surfaced both cases as `OperationCanceledException`, so callers had to inspec
 
 ### Handler is `IDisposable`
 
-Wrap the handler in `using`. The handler owns the service provider it built — leaking it leaks the provider, any file watchers the configuration registered (for example, `AddJsonFile(..., reloadOnChange: true)`), and any `IDisposable` services.
+Wrap the handler in `using`. The handler owns the service provider it built — leaking it leaks the provider, the `IConfiguration` root, and any `IDisposable` services.
 
 ```csharp
 // v2

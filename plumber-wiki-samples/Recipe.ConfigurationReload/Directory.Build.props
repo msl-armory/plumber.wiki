@@ -1,0 +1,20 @@
+<Project>
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<LangVersion>14</LangVersion>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<AnalysisMode>All</AnalysisMode>
+		<AnalysisLevel>latest-all</AnalysisLevel>
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<!-- CA2007: ConfigureAwait is a Windows-app concern; not applicable to host-free sample apps -->
+		<!-- CA1812: middleware classes are activated reflectively by Plumber's MiddlewareFactory; the analyzer cannot see the construction site -->
+		<NoWarn>$(NoWarn);CA2007;CA1812</NoWarn>
+	</PropertyGroup>
+
+</Project>

@@ -45,6 +45,7 @@ Console.WriteLine(greeting); // Hello, World!
 - [Webhook receiver (minimal API)](Recipe-Webhook-Receiver)
 - [Multi-command CLI dispatcher](Recipe-Cli-Multi-Command-Dispatcher)
 - [File watcher / batch processor](Recipe-File-Watcher)
+- [Configuration reload without a restart](Recipe-Configuration-Reload)
 
 **Migrating from v2.x?** See [Migration](Migration). v3 reshaped the public API around concrete types and explicit configuration; the page covers each break with before/after.
 

@@ -25,6 +25,7 @@
 - [Webhook receiver](Recipe-Webhook-Receiver)
 - [Multi-command CLI](Recipe-Cli-Multi-Command-Dispatcher)
 - [File watcher](Recipe-File-Watcher)
+- [Configuration reload](Recipe-Configuration-Reload)
 
 ---
 [Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/)

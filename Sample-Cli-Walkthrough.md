@@ -160,7 +160,7 @@ The exit-code contract is part of the CLI surface:
 
 `InvokeAsync` returns `Task<TResponse?>`. The response is nullable because nothing forces a middleware to set `context.Response`. Code `1` covers the case where the pipeline ran to completion but no middleware populated the response slot. In this app `ReportMiddleware` always sets `context.Response`, so code `1` is unreachable in practice — but the check is cheap and the program is honest about the type.
 
-The `using var handler = Pipeline.Build(args);` line matters. `RequestHandler<TReq, TRes>` is `IDisposable` and owns the service provider `Build()` constructed. Letting the handler go out of scope without disposing it leaks the provider, any file watchers configuration registered, and any `IDisposable` services.
+The `using var handler = Pipeline.Build(args);` line matters. `RequestHandler<TReq, TRes>` is `IDisposable` and owns the service provider `Build()` constructed. Letting the handler go out of scope without disposing it leaks the provider, the `IConfiguration` root, and any `IDisposable` services.
 
 ## The four middleware classes
 
