@@ -529,8 +529,8 @@ The watcher is a thin shell over a channel. Integration-test it against a real t
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.x
-- `MSL.Plumber.Pipeline.Testing` 3.x (test project)
+- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
 - `Microsoft.Extensions.Logging.Console` 10.x
 
 ## See also

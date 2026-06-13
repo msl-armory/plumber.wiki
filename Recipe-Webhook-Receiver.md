@@ -386,7 +386,7 @@ A fixed signing secret in test configuration keeps the signature math determinis
 
 - .NET 10
 - ASP.NET Core 10
-- `MSL.Plumber.Pipeline` 3.0.0
+- `MSL.Plumber.Pipeline` 3.*
 - `Microsoft.AspNetCore.Mvc.Testing` 10.0.0
 
 ## See also

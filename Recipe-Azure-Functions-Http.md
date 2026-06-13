@@ -44,7 +44,7 @@ A representative `MyApi.Functions.csproj`:
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.0.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.0.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Http" Version="3.3.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.0.0" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.*" />
   </ItemGroup>
   <ItemGroup>
     <None Update="host.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
@@ -419,8 +419,8 @@ The pipeline itself is easy to test; the runtime types around it are the rough e
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.0.0
-- `MSL.Plumber.Pipeline.Testing` 3.0.0 (test project)
+- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
 - `Microsoft.Azure.Functions.Worker` 2.0.0
 - `Microsoft.Azure.Functions.Worker.Sdk` 2.0.0
 - `Microsoft.Azure.Functions.Worker.Extensions.Http` 3.3.0

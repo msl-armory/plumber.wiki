@@ -44,7 +44,7 @@ A representative `MyQueue.Worker.csproj`:
   <ItemGroup>
     <PackageReference Include="AWSSDK.SQS" Version="4.0.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.0.0" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.*" />
   </ItemGroup>
 </Project>
 ```
@@ -400,8 +400,8 @@ public sealed class PipelineTests
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.0.0
-- `MSL.Plumber.Pipeline.Testing` 3.0.0 (test project)
+- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
 - `AWSSDK.SQS` 4.0.0
 - `Microsoft.Extensions.Hosting` 10.0.0
 

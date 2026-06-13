@@ -36,7 +36,7 @@ A representative `MyQueue.Lambda.csproj`:
     <PackageReference Include="Amazon.Lambda.Core" Version="2.7.0" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="2.4.5" />
     <PackageReference Include="Amazon.Lambda.SQSEvents" Version="2.3.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.0.0" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.*" />
   </ItemGroup>
 </Project>
 ```
@@ -332,8 +332,8 @@ public sealed class FanOutTests
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.0.0
-- `MSL.Plumber.Pipeline.Testing` 3.0.0 (test project)
+- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
 - `Amazon.Lambda.Core` 2.7.0
 - `Amazon.Lambda.Serialization.SystemTextJson` 2.4.5
 - `Amazon.Lambda.SQSEvents` 2.3.0

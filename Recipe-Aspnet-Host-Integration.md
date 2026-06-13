@@ -328,7 +328,7 @@ For more on factory-based testing of standalone pipelines, see [PlumberApplicati
 
 - .NET 10
 - ASP.NET Core 10
-- `MSL.Plumber.Pipeline` 3.0.0
+- `MSL.Plumber.Pipeline` 3.*
 - `Microsoft.AspNetCore.Mvc.Testing` 10.0.0
 
 ## See also

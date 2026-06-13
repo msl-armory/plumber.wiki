@@ -305,7 +305,7 @@ For the strategy overview, see [Testing](Testing). For the standalone factory pa
 
 - .NET 10
 - `Microsoft.Extensions.Hosting` 10.0.0
-- `MSL.Plumber.Pipeline` 3.0.0
+- `MSL.Plumber.Pipeline` 3.*
 
 ## See also
 
