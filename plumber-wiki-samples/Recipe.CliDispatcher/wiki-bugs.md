@@ -29,6 +29,23 @@ or change the test snippet to call `Pipelines.SharedBuilder<SyncRequest>(args)` 
 
 The Testing section is out of scope for this sample, so no fix was applied here — flagged for the wiki only.
 
+**Fixed in the wiki (2026-06-12):** the snippet now calls `Pipelines.SharedBuilder<SyncRequest>(args)` and the trailing paragraph notes the `private` → `internal` visibility bump.
+
+## 1b. Testing example's closing assertion was uncompilable and semantically wrong
+
+**Severity:** blocking for the testing snippet.
+
+The same Testing snippet ended with:
+
+```csharp
+await using var scope = factory.CreateHandler();
+// assert against the database via a fresh scope
+```
+
+Three problems: `await using` did not compile against Plumber 3.x (`RequestHandler` gained `IAsyncDisposable` only in v4); `CreateHandler()` returns the factory-owned cached handler, so disposing it breaks any later `factory.InvokeAsync` in the test; and neither the factory nor the handler exposes a service provider, so there is no "fresh scope" to resolve `MyDbContext` from.
+
+**Fixed in the wiki (2026-06-12):** the assertion now constructs a fresh `MyDbContext` over the test's own open in-memory `SqliteConnection` and counts rows; the connection is `await using`-scoped.
+
 ## 2. `BuildSync` / `BuildExport` / `BuildCleanup` chains trip `IDISP001` / `IDISP004`
 
 **Severity:** blocking under strict-build settings — recipe code as written won't compile when `IDisposableAnalyzers` is on.
