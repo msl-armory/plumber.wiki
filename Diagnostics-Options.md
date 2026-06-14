@@ -51,7 +51,7 @@ When `true`, a downstream exception sets the span status to `Error` and records 
 
 `bool` — default `true`.
 
-When `true`, a downstream exception is recorded on the span and rethrown, so callers still see the failure. Set it to `false` to record the failure and swallow it.
+When `true`, a downstream exception is recorded on the span and rethrown, so callers still see the failure. Set it to `false` to record the failure and swallow it. A cancellation is never recorded as an error either way — see [Cancellation](Diagnostics#cancellation).
 
 ## RequestMetricsOptions
 
@@ -79,7 +79,7 @@ options.RecordCustomMetrics = (context, succeeded) =>
 
 `bool` — default `true`.
 
-When `true`, a downstream exception is recorded (the error counter increments) and rethrown. Set it to `false` to record the failure and swallow it — the pipeline completes as though it succeeded, which suits fire-and-forget consumers.
+When `true`, a downstream exception is recorded (the error counter increments) and rethrown. Set it to `false` to record the failure and swallow it — the pipeline completes as though it succeeded, which suits fire-and-forget consumers. A cancellation stays out of the error and duration metrics either way — see [Cancellation](Diagnostics#cancellation).
 
 ## See also
 

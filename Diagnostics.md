@@ -86,6 +86,16 @@ The metrics middleware records three instruments, each tagged with `request.type
 
 The default instruments are controlled by `AddDefaultMetrics`; a failure rethrows unless `ThrowOnException` is `false`.
 
+### Cancellation
+
+A cancelled or timed-out request arrives at the middleware as an `OperationCanceledException` — Plumber surfaces both caller cancellation and a pipeline timeout that way. Both middleware treat it as an expected outcome, not a defect:
+
+- the span stays `Unset`, with no exception event;
+- the metrics keep it out of `plumber.requests.errors` and the duration histogram, and the `RecordCustomMetrics` hook does not fire;
+- it still counts in `plumber.requests.count` as an attempt.
+
+`ThrowOnException` governs whether the cancellation propagates, the same as any other exception. The caller still owns timeout handling — Plumber rethrows a timeout to the caller as `TimeoutException`.
+
 ## Enriching
 
 Add to the span through `EnrichSpan`, and record your own measurements through `RecordCustomMetrics`:
