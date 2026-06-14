@@ -116,7 +116,7 @@ Three observations:
 
 ### Diagnostics
 
-`Pipeline` also wires in [OpenTelemetry tracing and metrics](Diagnostics): `AddPlumberDiagnostics<string, TextReport>()` in `CreateBuilder` registers the options, and `UseRequestDiagnostics()` in `Configure` adds the tracing and metrics middleware as the outermost layer — so the span and the request metrics wrap the whole pipeline, Serilog logging included. The middleware emit through the BCL `ActivitySource` and `Meter`; `Program.cs` builds the host-free OpenTelemetry SDK providers (`Telemetry.CreateTracerProvider()` / `CreateMeterProvider()`) that subscribe to them and export to the console. The [Diagnostics](Diagnostics) page covers the collection and options surface.
+`Pipeline` also wires in [OpenTelemetry tracing and metrics](Diagnostics): `AddPlumberDiagnostics<string, TextReport>()` in `CreateBuilder` registers the options, and `UseRequestDiagnostics()` in `Configure` adds the tracing and metrics middleware as the outermost layer — so the span and the request metrics wrap the whole pipeline, Serilog logging included. The middleware emit through the BCL `ActivitySource` and `Meter`; `Program.cs` builds the host-free OpenTelemetry SDK providers (`Telemetry.CreateTracerProvider(spans)` / `CreateMeterProvider(metrics)`) that subscribe to them and collect into in-memory lists, then prints a one-line `Telemetry.Summarize(...)` confirmation rather than the full exporter dump — so the demo console stays legible. The [Diagnostics](Diagnostics) page covers the collection and options surface.
 
 ### A note on the configuration callback
 
@@ -129,14 +129,18 @@ The seeded values (`TokenizerOptions.Defaults.Separators` etc.) are intentionall
 `Program.cs` is the entry point. It is short on purpose:
 
 ```csharp
+using OpenTelemetry.Metrics;
 using Sample.Cli;
+using System.Diagnostics;
 
 var input = args.Length > 0
     ? string.Join(' ', args)
     : await Console.In.ReadToEndAsync();
 
-using var tracerProvider = Telemetry.CreateTracerProvider();
-using var meterProvider = Telemetry.CreateMeterProvider();
+List<Activity> spans = [];
+List<Metric> metrics = [];
+using var tracerProvider = Telemetry.CreateTracerProvider(spans);
+using var meterProvider = Telemetry.CreateMeterProvider(metrics);
 using var handler = Pipeline.Build(args);
 var report = await handler.InvokeAsync(input);
 
@@ -157,6 +161,9 @@ Console.WriteLine($"normalized: {report.Normalized}");
 Console.WriteLine($"tokens:     [{string.Join(", ", report.Tokens)}]");
 Console.WriteLine($"words:      {report.WordCount}");
 Console.WriteLine($"elapsed:    {report.Elapsed.TotalMilliseconds:F2}ms");
+
+_ = meterProvider.ForceFlush();
+Console.WriteLine(Telemetry.Summarize(spans, metrics));
 return 0;
 ```
 
