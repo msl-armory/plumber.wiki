@@ -102,9 +102,24 @@ internal sealed class SignatureMiddleware(
         }
 
         var expected = ComputeHmac(secret, context.Request.Body.Span);
-        if (!CryptographicOperations.FixedTimeEquals(
-                Convert.FromHexString(sent),
-                expected))
+
+        // Convert.FromHexString throws FormatException on a non-hex or
+        // odd-length header. The header is attacker-controlled, so a malformed
+        // value must be treated as an authentication failure (401), not allowed
+        // to bubble up as an unhandled 500.
+        byte[] actual;
+        try
+        {
+            actual = Convert.FromHexString(sent);
+        }
+        catch (FormatException)
+        {
+            logger.LogWarning("malformed signature header for {Provider}", provider);
+            context.Response = WebhookResponse.Unauthorized;
+            return Task.CompletedTask;
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(actual, expected))
         {
             logger.LogWarning("signature mismatch for {Provider}", provider);
             context.Response = WebhookResponse.Unauthorized;
@@ -119,6 +134,19 @@ internal sealed class SignatureMiddleware(
         var key = Encoding.UTF8.GetBytes(secret);
         return HMACSHA256.HashData(key, body);
     }
+}
+```
+
+`WebhookSecrets` holds a per-provider secret map and exposes the `GetSecret(provider)` lookup the middleware calls:
+
+```csharp
+public sealed class WebhookSecrets
+{
+    public Dictionary<string, string> Providers { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public string? GetSecret(string provider) =>
+        Providers.TryGetValue(provider, out var secret) ? secret : null;
 }
 ```
 
@@ -161,10 +189,28 @@ internal sealed class ParsePayloadMiddleware(
     }
 }
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(OrderCreatedPayload), "order.created")]
+[JsonDerivedType(typeof(OrderRefundedPayload), "order.refunded")]
 public abstract record WebhookPayload(string Type);
+
 public sealed record OrderCreatedPayload(string OrderId, decimal Total) : WebhookPayload("order.created");
 public sealed record OrderRefundedPayload(string OrderId, decimal Amount) : WebhookPayload("order.refunded");
 ```
+
+`WebhookPayload` is abstract, so `System.Text.Json` cannot construct it without polymorphism configured — deserializing the base type directly would throw at runtime. The `[JsonPolymorphic]` and `[JsonDerivedType]` attributes tell the serializer to read the `"type"` discriminator field and pick the matching derived record.
+
+The deserialization uses `JsonOptions.Default`, a small static holder that exposes a `JsonSerializerOptions` built with the web defaults:
+
+```csharp
+public static class JsonOptions
+{
+    public static readonly JsonSerializerOptions Default =
+        new(JsonSerializerDefaults.Web);
+}
+```
+
+`JsonSerializerDefaults.Web` sets `PropertyNameCaseInsensitive = true`, so the providers' camelCase JSON (`{"orderId":"…","total":42.0}`) binds onto the PascalCase record properties (`OrderId`, `Total`). Without it, those properties would silently come back as their defaults.
 
 `JsonSerializer.Deserialize` operating on `ReadOnlySpan<byte>` skips a UTF-8-to-string conversion. For high-throughput webhook endpoints, that's a meaningful performance improvement.
 
@@ -205,6 +251,31 @@ internal sealed class DispatchMiddleware(
 }
 ```
 
+The dispatcher depends on a small `IOrderService` abstraction — the interface declares the two handlers it calls, and a minimal implementation does the downstream work (here, just logging):
+
+```csharp
+public interface IOrderService
+{
+    Task HandleCreatedAsync(OrderCreatedPayload payload, CancellationToken cancellationToken);
+    Task HandleRefundedAsync(OrderRefundedPayload payload, CancellationToken cancellationToken);
+}
+
+public sealed class OrderService(ILogger<OrderService> logger) : IOrderService
+{
+    public Task HandleCreatedAsync(OrderCreatedPayload payload, CancellationToken cancellationToken)
+    {
+        logger.LogInformation("order created: {OrderId} total={Total}", payload.OrderId, payload.Total);
+        return Task.CompletedTask;
+    }
+
+    public Task HandleRefundedAsync(OrderRefundedPayload payload, CancellationToken cancellationToken)
+    {
+        logger.LogInformation("order refunded: {OrderId} amount={Amount}", payload.OrderId, payload.Amount);
+        return Task.CompletedTask;
+    }
+}
+```
+
 `IOrderService` is scoped, so it goes on `InvokeAsync` (method injection) rather than in the constructor. A new instance is resolved from the per-request scope on every webhook call.
 
 ## The endpoint
@@ -214,7 +285,21 @@ The endpoint reads the raw body, builds the request record, invokes the handler,
 ```csharp
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.Configure<WebhookSecrets>(builder.Configuration.GetSection("Webhooks"));
+// The configuration is flat: `Webhooks:<provider> = <secret>`. The binder
+// can't project that onto the `Providers` dictionary without a wrapping
+// section, so bind it by hand — walk the `Webhooks` children and copy each
+// provider/secret pair into the options instance.
+builder.Services.Configure<WebhookSecrets>(opts =>
+{
+    foreach (var child in builder.Configuration.GetSection("Webhooks").GetChildren())
+    {
+        if (child.Value is { } value)
+        {
+            opts.Providers[child.Key] = value;
+        }
+    }
+});
+
 builder.Services.AddScoped<IOrderService, OrderService>();
 
 builder.Services.AddSingleton(sp =>

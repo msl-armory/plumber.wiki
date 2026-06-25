@@ -5,41 +5,7 @@ Issues found while building the recipe under strict (`TreatWarningsAsErrors=true
 
 ## 1. `DispatchMiddleware` is the terminal middleware but takes a `next` parameter it never calls
 
-**Severity:** logic bug — the recipe still runs, but the parameter is dead and the
-shape misleads readers.
-
-The wiki shows:
-
-```csharp
-internal sealed class DispatchMiddleware(
-    RequestMiddleware<ProcessRequest, ProcessResponse> next)
-{
-    public async Task InvokeAsync(
-        RequestContext<ProcessRequest, ProcessResponse> context,
-        AppDbContext db,
-        IHttpClientFactory httpFactory)
-    {
-        var client = httpFactory.CreateClient("downstream");
-        // ... do work ...
-        await db.SaveChangesAsync(context.CancellationToken);
-        context.Response = new ProcessResponse(context.Id.ToString(), "ok");
-    }
-}
-```
-
-The constructor takes `next` (it has to — Plumber's class-middleware convention requires
-`RequestMiddleware<TReq,TRes> next` as the first constructor parameter), but `InvokeAsync`
-never calls `next(context)`. That's actually correct for a *terminal* middleware that owns
-the response, but the code stores the parameter via the primary-constructor capture and the
-field is never read. Under strict analyzers this surfaces as IDE0052 / IDE0060-style
-warnings depending on tooling.
-
-The recipe also implicitly teaches a non-obvious rule — that the last `Use<T>()` in a
-chain can stop short of calling `next` — without saying so. A one-line callout would
-help.
-
-**Fix in this sample:** added a `_ = next;` discard inside `InvokeAsync` and a comment
-explaining that this middleware is terminal by design. See `DispatchMiddleware.cs`.
+**Fixed in the wiki (2026-06-25):** added a one-sentence callout explaining that `DispatchMiddleware` is the terminal middleware — it takes `next` because the convention requires it, but intentionally does not call `next(context)` because it owns the response and ends the chain.
 
 ## 2. `IHttpClientFactory.CreateClient(...)` return value triggers IDISP004
 
@@ -79,56 +45,11 @@ guarantees.
 
 ## 4. `EnrichmentMiddleware` injects `TimeProvider` but the recipe never registers it
 
-**Severity:** blocking at runtime — pipeline activation throws `InvalidOperationException` on the first request.
-
-The wiki shows:
-
-```csharp
-internal sealed class EnrichmentMiddleware(
-    RequestMiddleware<ProcessRequest, ProcessResponse> next,
-    ILogger<EnrichmentMiddleware> logger,
-    TimeProvider clock)
-{
-    ...
-}
-```
-
-`TimeProvider` is not auto-registered by the .NET 10 host. Without an explicit
-`builder.Services.AddSingleton(TimeProvider.System)` in `Program.cs`, the first request
-crashes with:
-
-```
-System.InvalidOperationException: Unable to resolve service for type 'System.TimeProvider'
-while attempting to activate 'EnrichmentMiddleware'.
-```
-
-The recipe's `Program.cs` snippet shows none of the lines that would supply it.
-
-**Fix in this sample:** added `builder.Services.AddSingleton(TimeProvider.System)` in
-`Program.cs` with a comment pointing at this wiki gap. Worth fixing in the recipe text —
-or worth a one-line note that `TimeProvider.System` registration is the host's
-responsibility.
+**Fixed in the wiki (2026-06-25):** added `builder.Services.AddSingleton(TimeProvider.System)` to the recipe's `Program.cs` registration block, and corrected the "TimeProvider" section, which had wrongly claimed the host auto-registers it.
 
 ## 5. Missing types: `IMyService` / `MyService` / `AppDbContext`
 
-**Severity:** non-blocking — these are illustrative types in the wiki, not promised
-to be defined.
-
-The recipe references `IMyService`, `MyService`, and `AppDbContext` in the
-`builder.Services.Add*` snippets and in `DispatchMiddleware`, but never defines them.
-That's fine for prose, but a reader copy-pasting the recipe gets a compile error.
-
-**Fix in this sample:** added trivial stand-in types:
-
-- `IMyService` / `MyService` — registered for completeness (no middleware actually
-  injects them; the wiki doesn't either).
-- `AppDbContext` — a no-op stub with a `SaveChangesAsync(CancellationToken)` method
-  so `DispatchMiddleware` compiles. We deliberately did NOT pull in
-  `Microsoft.EntityFrameworkCore` — the sample's job is to demonstrate Plumber's
-  host-mode wiring, not EF Core.
-
-The stub's instance method triggers CA1822 (mark as static) — suppressed inline with
-a justification that real EF Core's `SaveChangesAsync` is genuinely instance-bound.
+**Fixed in the wiki (2026-06-25):** added a paragraph after the `Program.cs` registration noting that `IMyService`/`MyService` are illustrative placeholders the reader supplies (the pipeline does not consume them), and included a minimal copy-paste `AppDbContext` stub with a `SaveChangesAsync(CancellationToken)` member so `DispatchMiddleware` compiles without pulling in EF Core.
 
 ## 6. Records `ProcessRequest` / `ProcessResponse` declared `public` in a Web SDK app trip CA1515
 
@@ -195,5 +116,5 @@ POST `{"tenant":"","payload":{...}}` → `{"correlationId":"...","status":"rejec
 
 - .NET 10
 - ASP.NET Core 10 (`Microsoft.NET.Sdk.Web`, framework reference resolves transitively)
-- Plumber 3.x via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
+- Plumber 5.1.0 via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
 - `IDisposableAnalyzers` 4.0.8

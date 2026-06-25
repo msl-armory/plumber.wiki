@@ -212,22 +212,17 @@ namespace FileWatcherWorker;
 
 internal sealed class ArchiveMiddleware(
     RequestMiddleware<FileRequest, ProcessingResult> next,
-    ILogger<ArchiveMiddleware> logger)
+    ILogger<ArchiveMiddleware> logger,
+    string processedDir,
+    string failedDir)
 {
-    private readonly string processedDir;
-    private readonly string failedDir;
+    private readonly string processedDir = EnsureDirectory(processedDir);
+    private readonly string failedDir = EnsureDirectory(failedDir);
 
-    public ArchiveMiddleware(
-        RequestMiddleware<FileRequest, ProcessingResult> next,
-        ILogger<ArchiveMiddleware> logger,
-        string processedDir,
-        string failedDir)
-        : this(next, logger)
+    private static string EnsureDirectory(string path)
     {
-        this.processedDir = processedDir;
-        this.failedDir = failedDir;
-        Directory.CreateDirectory(processedDir);
-        Directory.CreateDirectory(failedDir);
+        Directory.CreateDirectory(path);
+        return path;
     }
 
     public async Task InvokeAsync(RequestContext<FileRequest, ProcessingResult> context)
@@ -273,7 +268,7 @@ A few choices to call out:
 - The middleware is registered first in the chain, so its `try/catch` wraps everything downstream. Any unhandled exception turns into a `ProcessingResult(false, ...)` rather than crashing the pipeline.
 - `OperationCanceledException` is allowed to propagate. Cancellation means "shut down" — the file stays in `inbox/` so the next run picks it up.
 - A failed file gets a sidecar `.error` file with the message. That gives an operator enough to triage without searching through logs.
-- Two constructors: the parameterless one matches the standard `Use<T>()` shape; the one that takes folder paths works with `Use<T>(processedDir, failedDir)`.
+- The primary constructor takes the folder paths alongside `next` and `logger`, so it works with `Use<ArchiveMiddleware>(processedDir, failedDir)`. The directories are created up front when the middleware is constructed.
 
 ## Wiring the pipeline
 

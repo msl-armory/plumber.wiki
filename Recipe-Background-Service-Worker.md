@@ -37,30 +37,100 @@ public sealed record QueueMessage(
     int DeliveryCount);
 ```
 
-Use `Unit` as the response type — a worker pipeline exists to do work, not to return a value:
+Use `Unit` as the response type — a worker pipeline exists to do work, not to return a value. See the [Unit section of the README](https://github.com/marklauter/plumber#pipelines-with-no-response-unit) for the rationale.
+
+## The middleware
+
+The pipeline breaks each message into three steps — validate it, deserialize its payload, and dispatch it. Each step is a middleware over `RequestContext<QueueMessage, Unit>`, and the pipeline registration below chains them in that order.
+
+Cross-middleware state flows through `context.Data`. A small constants holder keeps the keys consistent between the middleware that writes a value and the one that reads it:
 
 ```csharp
+internal static class DataKeys
+{
+    public const string OrderId = "order.id";
+}
+```
+
+**Validate** rejects malformed messages by short-circuiting — it returns without calling `next`, so nothing downstream runs:
+
+```csharp
+using Microsoft.Extensions.Logging;
 using Plumber;
 
-public sealed class HandleMessageMiddleware(
+internal sealed class ValidateMessageMiddleware(
     RequestMiddleware<QueueMessage, Unit> next,
-    ILogger<HandleMessageMiddleware> logger)
+    ILogger<ValidateMessageMiddleware> logger)
 {
     public async Task InvokeAsync(RequestContext<QueueMessage, Unit> context)
     {
-        logger.LogInformation(
-            "handling message {MessageId} of type {Type}",
-            context.Request.Id,
-            context.Request.Type);
-
-        // ... do work ...
+        if (string.IsNullOrWhiteSpace(context.Request.Id))
+        {
+            logger.LogWarning("rejected message: missing id");
+            return;
+        }
 
         await next(context);
     }
 }
 ```
 
-See the [Unit section of the README](https://github.com/marklauter/plumber#pipelines-with-no-response-unit) for the rationale.
+**Deserialize** reads the salient field out of the JSON payload once and stashes it in `context.Data` so the dispatcher doesn't have to re-parse:
+
+```csharp
+using Microsoft.Extensions.Logging;
+using Plumber;
+
+internal sealed class DeserializePayloadMiddleware(
+    RequestMiddleware<QueueMessage, Unit> next,
+    ILogger<DeserializePayloadMiddleware> logger)
+{
+    public async Task InvokeAsync(RequestContext<QueueMessage, Unit> context)
+    {
+        if (!context.Request.Payload.TryGetProperty("orderId", out var idElement)
+            || idElement.GetString() is not { Length: > 0 } orderId)
+        {
+            logger.LogWarning("message {MessageId} has no orderId in payload", context.Request.Id);
+            return;
+        }
+
+        context.Data[DataKeys.OrderId] = orderId;
+        await next(context);
+    }
+}
+```
+
+**Dispatch** is the terminal middleware — it routes on `context.Request.Type` and does the work. It never calls `next`, so it sits at the end of the chain:
+
+```csharp
+using Microsoft.Extensions.Logging;
+using Plumber;
+
+internal sealed class DispatchMiddleware(
+    RequestMiddleware<QueueMessage, Unit> next,
+    ILogger<DispatchMiddleware> logger)
+{
+    public Task InvokeAsync(RequestContext<QueueMessage, Unit> context)
+    {
+        _ = context.TryGetValue<string>(DataKeys.OrderId, out var orderId);
+
+        switch (context.Request.Type)
+        {
+            case "order.created":
+                logger.LogInformation("dispatched created: order {OrderId}", orderId);
+                break;
+            case "order.refunded":
+                logger.LogInformation("dispatched refunded: order {OrderId}", orderId);
+                break;
+            default:
+                logger.LogWarning("no handler for type {Type}", context.Request.Type);
+                break;
+        }
+
+        return Task.CompletedTask;
+    }
+}
+```
 
 ## Pipeline registration
 
@@ -82,9 +152,6 @@ In `Program.cs`:
 
 ```csharp
 var builder = Host.CreateApplicationBuilder(args);
-
-builder.Services.AddSingleton<IMessageStore, SqlMessageStore>();
-builder.Services.AddScoped<AppDbContext>();
 
 builder.Services.AddSingleton(sp =>
     WorkerPipeline.Configure(
@@ -263,6 +330,8 @@ Register with the constructor parameters:
 handler.Use<RetryMiddleware>(3, TimeSpan.FromMilliseconds(200));
 ```
 
+`RetryMiddleware` is a top-of-chain middleware: register it first in `WorkerPipeline.Configure`, above `ValidateMessageMiddleware`, so it wraps validation, deserialize, and dispatch and retries the whole unit of work.
+
 Wrap with an [error boundary](https://github.com/marklauter/plumber#error-handling) — a top-of-chain middleware that catches and logs everything below it — if you want every exception logged before it reaches the worker. Register the boundary first so it sees everything downstream throws.
 
 ## Testing
@@ -276,7 +345,6 @@ For pipeline-only tests, use `WebApplicationFactory<Program>` if your host is a 
 public async Task ValidMessageRunsToCompletionAsync()
 {
     var hostBuilder = Host.CreateApplicationBuilder();
-    hostBuilder.Services.AddSingleton<IMessageStore, FakeMessageStore>();
     hostBuilder.Services.AddSingleton(sp =>
         WorkerPipeline.Configure(
             RequestHandler.Create<QueueMessage, Unit>(sp)));
@@ -287,17 +355,17 @@ public async Task ValidMessageRunsToCompletionAsync()
     var message = new QueueMessage(
         Id: "msg-1",
         Type: "order.created",
-        Payload: JsonDocument.Parse("""{"orderId": 42}""").RootElement,
+        Payload: JsonDocument.Parse("""{"orderId": "ord-1"}""").RootElement,
         DeliveryCount: 1);
 
-    await handler.InvokeAsync(message, TestContext.Current.CancellationToken);
-
-    var store = host.Services.GetRequiredService<IMessageStore>() as FakeMessageStore;
-    Assert.Contains(store!.Saved, m => m.Id == "msg-1");
+    // A valid message runs through validate, deserialize, and dispatch without throwing.
+    _ = await handler.InvokeAsync(message, TestContext.Current.CancellationToken);
 }
 ```
 
-Worker-level tests — that the worker drains the source, that it exits on cancellation, that it logs and continues on exceptions — go in a separate test class with a fake `IMessageSource` that you can drive from the test.
+To assert what the dispatcher did rather than only that the pipeline completed, method-inject a fake service into `DispatchMiddleware` and check it from the test. This is the same method-injection pattern the [webhook recipe](Recipe-Webhook-Receiver) uses for a scoped service.
+
+Worker-level tests — that the worker drains the source, that it exits on cancellation, and that it logs and continues on exceptions — go in a separate test class with a fake `IMessageSource` that you can drive from the test.
 
 For the strategy overview, see [Testing](Testing). For the standalone factory pattern, see [PlumberApplicationFactory](PlumberApplicationFactory).
 

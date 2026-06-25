@@ -88,7 +88,7 @@ catch (OperationCanceledException)
 
 The generic `LoggingMiddleware` has a `catch (Exception ex)` block to log-and-rethrow before any per-command middleware sees the failure. `CA1031` (do not catch general exception types) fires on it.
 
-This is the standard "boundary middleware" pattern — the recipe's own narrative justifies it ("convert any unhandled exception into a failure result" in the file-watcher recipe; the logging-and-rethrow shape here is morally identical). The cleanest fix is a localized `#pragma warning disable CA1031` around the catch with a justifying comment. Not strictly a wiki bug, but the recipe should mention the suppression so readers don't bounce off the analyzer.
+This is the standard boundary-middleware pattern, and the recipe's own narrative justifies it (the file-watcher recipe converts any unhandled exception into a failure result; the logging-and-rethrow shape here is essentially the same). The simplest fix is a localized `#pragma warning disable CA1031` around the catch with a justifying comment. This isn't strictly a wiki bug, but the recipe should mention the suppression so readers aren't blocked by the analyzer.
 
 The generic-over-`(TRequest, TResponse)` shape itself works as advertised — Plumber's `Use<T>()` resolves the generic instantiation through the middleware factory without complaint, with the `where TRequest : notnull` constraint matching Plumber's own.
 
@@ -100,7 +100,7 @@ The generic-over-`(TRequest, TResponse)` shape itself works as advertised — Pl
 
 ## 6. Build-strictness adjustments (applies to all sample recipes)
 
-These aren't wiki bugs — they're stricter-build adjustments needed when the sample inherits Plumber's gold-standard project settings. Worth noting in wiki text or as a "tested under strict build" footnote so readers don't bounce off:
+These aren't wiki bugs. They're adjustments needed when the sample inherits Plumber's strict project settings. Note them in the wiki text or in a "tested under strict build" footnote:
 
 - `CA1812` fires on every middleware class because Plumber instantiates them reflectively. Suppress with `<NoWarn>$(NoWarn);CA1812</NoWarn>` (mirrors `Plumber.Tests.csproj`).
 - `CA2007` and `CA1308` are the same standing suppressions Plumber itself applies.
@@ -114,7 +114,7 @@ These aren't wiki bugs — they're stricter-build adjustments needed when the sa
 ## Tested against
 
 - .NET 10
-- Plumber 3.x via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
+- Plumber 5.1.0 via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
 - `Microsoft.EntityFrameworkCore.Sqlite` 10.0.7
 - `Microsoft.EntityFrameworkCore.Design` 10.0.7
 - `Microsoft.Extensions.Http` 10.0.7

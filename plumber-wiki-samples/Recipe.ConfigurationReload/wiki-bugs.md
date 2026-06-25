@@ -8,7 +8,7 @@ Differences between the recipe text and this compilable sample, plus strict-buil
 
 The recipe ships `appsettings.json` as content (`CopyToOutputDirectory`) and relies on the default base path, with `CreateBuilder(string[] args)`. To make `dotnet run` self-contained and **repeatable** (no leftover config state between runs, no content-copy base-path subtleties), the sample writes its own `appsettings.json` into a temp directory at startup and threads that directory through `Pipeline.CreateBuilder(string[] args, string configDir)` via `SetBasePath(configDir)`. The temp directory is deleted at the end of the run.
 
-A real app should follow the recipe (ship `appsettings.json`, default base path); the temp-dir indirection exists only to keep the sample hermetic.
+A real app should follow the recipe (ship `appsettings.json`, default base path); the temp-directory indirection exists only to keep the sample self-contained.
 
 ## 2. Deterministic reload instead of a manual file edit
 
@@ -51,4 +51,4 @@ The recipe uses `Console.WriteLine` for readability. In the sample's async top-l
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.x (rebuild-and-swap uses only `AddJsonFile`/`Build`/`Use`/`InvokeAsync`/`Dispose`; no v4-only API)
+- `MSL.Plumber.Pipeline` 5.1.0 (rebuild-and-swap uses only `AddJsonFile`/`Build`/`Use`/`InvokeAsync`/`Dispose`)

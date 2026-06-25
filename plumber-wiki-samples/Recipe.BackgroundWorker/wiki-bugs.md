@@ -4,47 +4,11 @@ Issues found while building the recipe under strict (`TreatWarningsAsErrors=true
 
 ## 1. Pipeline references three middleware classes that the recipe never defines
 
-**Severity:** blocking — `WorkerPipeline.Configure` will not compile against the recipe text alone.
-
-The recipe registers a pipeline of three middleware:
-
-```csharp
-internal static class WorkerPipeline
-{
-    public static RequestHandler<QueueMessage, Unit> Configure(
-        RequestHandler<QueueMessage, Unit> handler) =>
-        handler
-            .Use<ValidateMessageMiddleware>()
-            .Use<DeserializePayloadMiddleware>()
-            .Use<DispatchMiddleware>();
-}
-```
-
-None of `ValidateMessageMiddleware`, `DeserializePayloadMiddleware`, `DispatchMiddleware` is shown in the recipe. The only middleware actually defined in "The request type" section is `HandleMessageMiddleware`, which is then never used.
-
-This looks like a copy/edit from an earlier draft where the example middleware was renamed from `HandleMessageMiddleware` to a three-stage breakdown, and the implementing classes were never written up. Either:
-
-- show one middleware (`HandleMessageMiddleware`) and have `Configure` call `.Use<HandleMessageMiddleware>()`, or
-- show the three named in `Configure`.
-
-**Fix in this sample:** added minimal compile-only stubs (`ValidateMessageMiddleware`, `DeserializePayloadMiddleware`, `DispatchMiddleware`) so the registration matches the wiki verbatim. `HandleMessageMiddleware` is also defined (per the recipe text) but not wired into the chain — you can swap it in if you want a single-middleware pipeline.
+**Fixed in the wiki (2026-06-25):** added a "The middleware" section defining `ValidateMessageMiddleware`, `DeserializePayloadMiddleware`, and `DispatchMiddleware` (plus the shared `DataKeys` holder) and removed the orphaned `HandleMessageMiddleware`, so every middleware named in `Configure` is now defined and used.
 
 ## 2. `Program.cs` registers types the recipe never defines
 
-**Severity:** blocking as written; documented and omitted in this sample.
-
-The recipe's `Program.cs` includes:
-
-```csharp
-builder.Services.AddSingleton<IMessageStore, SqlMessageStore>();
-builder.Services.AddScoped<AppDbContext>();
-```
-
-`IMessageStore`, `SqlMessageStore`, and `AppDbContext` are never defined anywhere in the recipe. They show up only in registration. There's also no middleware in the recipe that consumes them, so even if the reader stubbed them out the worker wouldn't exercise them.
-
-These appear to be illustrative-of-DI lines carried over from the parent ASP.NET recipe (which has the same shape with `IMyService`/`AppDbContext`). They aren't required for the worker pattern.
-
-**Fix in this sample:** omitted both lines from `Program.cs` (option #2 of the two suggested in the task brief). Dragging in EF Core just to make `AppDbContext` resolve would distort the sample. A comment in `Program.cs` flags the omission.
+**Fixed in the wiki (2026-06-25):** removed the `IMessageStore`/`SqlMessageStore` and `AppDbContext` registration lines from `Program.cs`; they were never defined or consumed and are not needed by the worker pattern.
 
 ## 3. Sample types declared `public` — fails CA1515 under strict build
 
@@ -62,13 +26,13 @@ This is identical in spirit to the FileWatcher recipe's situation (which declare
 
 `RequestHandler.InvokeAsync` returns `Task<TResponse?>`. With `TResponse = Unit`, the response is meaningless (`Unit` has exactly one value), but the compiler doesn't know that. IDE0058 flags the unused return value.
 
-**Fix in this sample:** discard explicitly with `_ = await handler.InvokeAsync(...)`. The recipe text could note the discard, or — better — recommend a small wrapper extension `InvokeAndDiscardAsync` for `Unit`-typed pipelines. The Plumber API itself could grow an overload that returns `Task` (no result) when `TResponse == Unit`, but that's a feature request, not a wiki bug.
+**Fix in this sample:** discard explicitly with `_ = await handler.InvokeAsync(...)`. A `Task`-returning overload for `Unit`-typed pipelines would remove the need for the discard, but that is a feature request, not a wiki bug.
 
 ## 5. Worker `catch (Exception ex)` triggers CA1031
 
 **Severity:** strict-build adjustment.
 
-The worker boundary intentionally catches `Exception` so a single failed message doesn't kill the worker — that's the whole point of the example, and the recipe narrative explains it. CA1031 fires anyway.
+The worker boundary intentionally catches `Exception` so a single failed message does not stop the worker; the recipe narrative explains this. CA1031 fires anyway.
 
 **Fix in this sample:** local `#pragma warning disable CA1031` around the `catch (Exception ex)` with a justification comment, mirroring the FileWatcher sample's `Consumer.cs`. Same applies inside `RetryMiddleware`.
 
@@ -87,13 +51,7 @@ This appears to be a `dotnet format` / MSBuildWorkspace bug specific to the .NET
 
 ## 7. `RetryMiddleware` example: registered but not part of the configured pipeline
 
-**Severity:** documentation gap.
-
-The wiki defines `RetryMiddleware` and shows `handler.Use<RetryMiddleware>(3, TimeSpan.FromMilliseconds(200));` as a separate snippet, but never integrates it into `WorkerPipeline.Configure`. A reader who wants to see the retry behavior has to figure out where in the chain to put it.
-
-The "Register the boundary first so it sees everything downstream throws" advice for the error boundary near the end of "Error handling" is the right hint, but the recipe never calls out that retry is also a top-of-chain middleware (above validation, deserialize, dispatch).
-
-**Fix in this sample:** `RetryMiddleware` is defined but commented out of `WorkerPipeline.Configure`; a note in `RetryMiddleware.cs` shows where to wire it in.
+**Fixed in the wiki (2026-06-25):** added a sentence stating `RetryMiddleware` is a top-of-chain middleware — register it first in `WorkerPipeline.Configure`, above `ValidateMessageMiddleware`, so it wraps validation, deserialize, and dispatch.
 
 ## 8. `ChannelMessageSource` instance registration shape
 
@@ -141,6 +99,6 @@ the sample observable.
 ## Tested against
 
 - .NET 10 (SDK 10.0.102)
-- Plumber 3.x via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
+- Plumber 5.1.0 via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
 - `Microsoft.Extensions.Hosting` 10.0.7
 - `Microsoft.NET.Sdk` (the recipe's `dotnet new worker` template uses `Microsoft.NET.Sdk.Worker`; both SDKs work and produce identical output for this sample, but `Microsoft.NET.Sdk.Worker` adds a few default items that aren't relevant to the recipe's content)

@@ -110,11 +110,26 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<IMyService, MyService>();
 builder.Services.AddScoped<AppDbContext>();
 
+// EnrichmentMiddleware injects TimeProvider. The .NET 10 host does not register
+// TimeProvider for you, so register it explicitly. Without this line the pipeline
+// throws InvalidOperationException when it first activates the middleware.
+builder.Services.AddSingleton(TimeProvider.System);
+
 builder.Services.AddSingleton(sp =>
     ProcessingPipeline.Configure(
         RequestHandler.Create<ProcessRequest, ProcessResponse>(sp)));
 
 var app = builder.Build();
+```
+
+`IMyService`/`MyService` and `AppDbContext` stand in for your own application services. Substitute your real types; the registrations above only illustrate that the handler shares the host's container with the rest of your app. `IMyService` is not consumed by the pipeline in this recipe, so a simple interface and implementation of your own will do. `AppDbContext` is method-injected into `DispatchMiddleware` below, so it needs at least a `SaveChangesAsync(CancellationToken)` member to compile. In a real app this is your Entity Framework Core `DbContext`; if you want to copy the recipe verbatim without EF Core, a minimal stand-in compiles:
+
+```csharp
+internal sealed class AppDbContext
+{
+    public Task SaveChangesAsync(CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+}
 ```
 
 ### Why singleton
@@ -205,7 +220,7 @@ The general rule is to match disposal to ownership. If Plumber owns the provider
 
 ## TimeProvider
 
-`RequestHandler.Create(IServiceProvider)` resolves `TimeProvider` from the provider if one is registered, otherwise falls back to `TimeProvider.System`. The host normally registers `TimeProvider.System` for you (it's the default in `Microsoft.Extensions.Hosting`). To swap in a fake clock for tests, register `FakeTimeProvider` in the host's `Services` before calling `builder.Build()`:
+`RequestHandler.Create(IServiceProvider)` resolves `TimeProvider` from the provider if one is registered, otherwise falls back to `TimeProvider.System`. Note that the .NET 10 host does not register `TimeProvider` for you, so if any middleware injects `TimeProvider` (as `EnrichmentMiddleware` does), you must register it yourself with `builder.Services.AddSingleton(TimeProvider.System)`. To swap in a fake clock for tests, register `FakeTimeProvider` in the host's `Services` before calling `builder.Build()`:
 
 ```csharp
 // in a test setup
@@ -256,6 +271,8 @@ internal sealed class DispatchMiddleware(
     }
 }
 ```
+
+`DispatchMiddleware` is the terminal middleware in the chain. It accepts `next` because Plumber's class-middleware convention requires `RequestMiddleware<TReq, TRes> next` as the first constructor parameter, but it intentionally does not call `next(context)`: it owns the response and ends the pipeline. The last `Use<T>()` in a chain is the natural place to stop short of calling `next`.
 
 The dispatch is compiled to an expression tree once per registration, so per-invocation reflection cost is zero. Method-injected parameters are resolved through `GetRequiredService`, so a missing registration throws fast and clearly at invocation time.
 

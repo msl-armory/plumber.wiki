@@ -4,39 +4,7 @@ Issues found while building the recipe under strict (`TreatWarningsAsErrors=true
 
 ## 1. `ArchiveMiddleware` constructors are broken
 
-**Severity:** blocking — recipe will not compile as written.
-
-The wiki shows two constructors:
-
-```csharp
-public ArchiveMiddleware(
-    RequestMiddleware<FileRequest, ProcessingResult> next,
-    ILogger<ArchiveMiddleware> logger)
-{
-}
-
-public ArchiveMiddleware(
-    RequestMiddleware<FileRequest, ProcessingResult> next,
-    ILogger<ArchiveMiddleware> logger,
-    string processedDir,
-    string failedDir)
-    : this(next, logger)
-{
-    this.processedDir = processedDir;
-    this.failedDir = failedDir;
-    Directory.CreateDirectory(processedDir);
-    Directory.CreateDirectory(failedDir);
-}
-```
-
-Two problems:
-
-- The class is **not** declared with primary-constructor syntax, but `InvokeAsync` references `next` and `logger` directly. With standard constructors those parameters need to be stored in fields. Neither constructor stores them, so the references in `InvokeAsync` won't resolve.
-- The parameterless-paths constructor `(next, logger)` has an empty body, so when the second constructor chains via `: this(next, logger)`, `next` and `logger` are dropped on the floor. Even if backing fields existed, they would never be assigned.
-
-The narrative justifies two constructors with: *"Two constructors: the parameterless one matches the standard `Use<T>()` shape; the one that takes folder paths works with `Use<T>(processedDir, failedDir)`"*. But the recipe's own `Pipeline.Configure` only calls `Use<ArchiveMiddleware>(processedDir, failedDir)`, so the parameterless-paths overload is never used by the recipe.
-
-**Fix in this sample:** collapsed to a single constructor with explicit field storage. See `ArchiveMiddleware.cs` in this sample. Equivalently the recipe could use primary-constructor syntax with field declarations that shadow the primary parameters.
+**Fixed in the wiki (2026-06-25):** Rewrote `ArchiveMiddleware` as a single primary-constructor class taking `(next, logger, processedDir, failedDir)`, matching the other middleware, so `next`/`logger` resolve in `InvokeAsync`.
 
 ## 2. Other middleware classes use primary-constructor syntax — fine, but inconsistent
 
@@ -71,5 +39,5 @@ These aren't wiki bugs — they're stricter-build adjustments needed when the sa
 ## Tested against
 
 - .NET 10
-- Plumber 3.x via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
+- Plumber 5.1.0 via `ProjectReference` to `D:\plumber\Plumber\Plumber.csproj`
 - `Microsoft.Extensions.Logging.Console` 10.0.7
