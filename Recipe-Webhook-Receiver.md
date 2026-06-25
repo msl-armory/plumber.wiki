@@ -1,8 +1,8 @@
 # Webhook Receiver
 
-A minimal API endpoint that receives a webhook (Stripe, GitHub, Slack, Shopify, your own internal one), validates the signature, parses the payload, dispatches to a workflow, and acks. The work is real — signature verification has to happen, payloads have to be parsed and validated, downstream work has to be routed — and you want each step composable, testable, and visible in one place.
+A minimal API endpoint that receives a webhook (Stripe, GitHub, Slack, Shopify, or your own internal one), validates the signature, parses the payload, dispatches to a workflow, and acknowledges receipt. Each of these steps matters: signature verification has to happen, payloads have to be parsed and validated, and downstream work has to be routed. You want each step to be composable, testable, and visible in one place.
 
-This is a focused variant of [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration). That recipe sets up the host-mode pattern: register the handler as a singleton via `RequestHandler.Create<TReq, TRes>(sp)`, inject it into your endpoint, and each `InvokeAsync` call gets its own DI scope from the host. This page assumes you've seen it and concentrates on webhook-specific concerns: signature verification, raw-body capture, idempotency, and ack semantics.
+This is a focused variant of [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration). That recipe sets up the host-mode pattern: register the handler as a singleton via `RequestHandler.Create<TReq, TRes>(sp)`, inject it into your endpoint, and each `InvokeAsync` call gets its own DI scope from the host. This page assumes you've seen it and concentrates on webhook-specific concerns: signature verification, raw-body capture, idempotency, and acknowledgement semantics.
 
 ## When this recipe applies
 
@@ -13,7 +13,7 @@ You have an inbound webhook endpoint that:
 - Dispatches to one of several handlers based on payload type.
 - Returns 200 quickly so the provider stops retrying.
 
-Each of those is a separate concern; each becomes one middleware. Plumber threads them together with a shared context, a per-request DI scope, and a typed request/response.
+Each of those is a separate concern; each becomes one middleware. Plumber threads them together with a shared context, a per-request dependency injection scope, and a typed request/response.
 
 ## Project setup
 
@@ -124,7 +124,7 @@ internal sealed class SignatureMiddleware(
 
 `IOptionsMonitor<WebhookSecrets>` is a singleton; constructor injection is fine. `FixedTimeEquals` keeps the comparison constant-time so a timing attack can't recover bytes of the signature.
 
-The header name varies by provider (`Stripe-Signature`, `X-Hub-Signature-256`, `X-Slack-Signature`). For multi-provider receivers, switch on `context.Request.Provider` and pull the right header name; the verification logic is otherwise the same.
+The header name varies by provider (`Stripe-Signature`, `X-Hub-Signature-256`, `X-Slack-Signature`). For multi-provider receivers, switch on `context.Request.Provider` and select the right header name; the verification logic is otherwise the same.
 
 ### ParsePayloadMiddleware
 
@@ -166,7 +166,7 @@ public sealed record OrderCreatedPayload(string OrderId, decimal Total) : Webhoo
 public sealed record OrderRefundedPayload(string OrderId, decimal Amount) : WebhookPayload("order.refunded");
 ```
 
-`JsonSerializer.Deserialize` operating on `ReadOnlySpan<byte>` skips a UTF-8-to-string conversion. For high-throughput webhook endpoints that's a real win.
+`JsonSerializer.Deserialize` operating on `ReadOnlySpan<byte>` skips a UTF-8-to-string conversion. For high-throughput webhook endpoints, that's a meaningful performance improvement.
 
 ### DispatchMiddleware
 
@@ -246,7 +246,7 @@ app.MapPost("/webhook/{provider}", async (
 app.Run();
 ```
 
-A few details worth pulling out.
+A few details are worth noting.
 
 The body is read into memory before signature verification. Webhook bodies are small (rarely more than a few KB) and signature verification needs the bytes. For the rare endpoint that receives large payloads, switch to `RecyclableMemoryStreamManager` or stream straight into a hash function and re-read for parsing.
 
@@ -254,7 +254,7 @@ The `provider` route token tells the signature and parsing middleware which secr
 
 ## Idempotency
 
-Webhook providers retry. Same message ID will arrive multiple times — sometimes seconds apart, sometimes hours. The receiver decides what to do about it.
+Webhook providers retry. The same message ID arrives multiple times, sometimes seconds apart and sometimes hours apart. The receiver decides how to handle it.
 
 ### Tracking message IDs
 
@@ -294,7 +294,7 @@ The store can be Redis, a database table with a unique index, or whatever fits y
 
 ### Exactly-once boundaries
 
-For exactly-once semantics across processing and storage, the receiver alone is not enough — you need transactional outbox or two-phase commit downstream. The webhook layer's job is to tell the provider "yes I got it" and to keep the same effect from being applied twice.
+For exactly-once semantics across processing and storage, the receiver alone is not enough — you need transactional outbox or two-phase commit downstream. The webhook layer's job is to tell the provider that it received the message and to prevent the same effect from being applied twice.
 
 ## Ack semantics
 
@@ -332,7 +332,7 @@ For structured logging across the pipeline, layer an [error boundary middleware]
 
 ## Testing
 
-Two test surfaces. The pipeline directly (fast, deterministic) and the endpoint via `WebApplicationFactory<Program>` (end-to-end, including the body capture and routing).
+There are two test surfaces: the pipeline directly (fast and deterministic), and the endpoint through `WebApplicationFactory<Program>` (end-to-end, including the body capture and routing).
 
 ```csharp
 public sealed class WebhookPipelineTests : IClassFixture<WebApplicationFactory<Program>>
@@ -386,7 +386,7 @@ A fixed signing secret in test configuration keeps the signature math determinis
 
 - .NET 10
 - ASP.NET Core 10
-- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline` 5.*
 - `Microsoft.AspNetCore.Mvc.Testing` 10.0.0
 
 ## See also

@@ -2,7 +2,7 @@
 
 An AWS Lambda function fronted by API Gateway (REST or HTTP API) that receives an `APIGatewayProxyRequest`, runs it through a Plumber pipeline, and returns an `APIGatewayProxyResponse`. The pipeline shape is `(APIGatewayProxyRequest, APIGatewayProxyResponse)`.
 
-The interesting wrinkle is **cold start**. AWS Lambda freezes the execution environment between invocations, so anything built during the first request is reused for every warm invocation on the same container. A Plumber handler is built once and invoked many times — that maps directly onto Lambda's lifecycle. Build the handler in a `static readonly` initializer and the cold start cost shows up exactly once per container.
+The important detail here is **cold start**. AWS Lambda freezes the execution environment between invocations, so anything built during the first request is reused for every warm invocation on the same container. A Plumber handler is built once and invoked many times, which maps directly onto Lambda's lifecycle. Build the handler in a `static readonly` initializer and the cold start cost shows up exactly once per container.
 
 ## Project setup
 
@@ -41,7 +41,7 @@ A representative `MyApi.Lambda.csproj`:
     <PackageReference Include="Amazon.Lambda.Core" Version="2.7.0" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="2.4.5" />
     <PackageReference Include="Amazon.Lambda.APIGatewayEvents" Version="2.7.2" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
   </ItemGroup>
 </Project>
 ```
@@ -50,7 +50,7 @@ The `aws-lambda-tools-defaults.json` the template generated handles deployment; 
 
 ## The pipeline
 
-A static `Pipeline` class with a `CreateBuilder` / `Configure` split. The split mirrors the README convention and pays off when you write tests — `CreateBuilder` is the production wiring, `Configure` is the middleware list, and tests can replace the builder while keeping the chain intact.
+Define a static `Pipeline` class with a `CreateBuilder` / `Configure` split. The split mirrors the README convention and helps when you write tests: `CreateBuilder` is the production wiring, `Configure` is the middleware list, and tests can replace the builder while keeping the chain intact.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
@@ -86,7 +86,7 @@ internal static class Pipeline
 }
 ```
 
-`AddJsonConsole` plays well with CloudWatch Logs — every log line lands as a structured JSON object you can query in Logs Insights.
+`AddJsonConsole` works well with CloudWatch Logs: every log line is written as a structured JSON object you can query in Logs Insights.
 
 ## Middleware
 
@@ -278,9 +278,9 @@ public sealed class Function
 }
 ```
 
-The static initializer **runs on the worker thread that processed the cold-start invocation** — not on a background thread. The first request pays the build cost. Every subsequent request on the same container reuses `Handler`.
+The static initializer **runs on the worker thread that processed the cold-start invocation** — not on a background thread. The first request incurs the build cost. Every subsequent request on the same container reuses `Handler`.
 
-The `FunctionHandler` signature returns `Task<APIGatewayProxyResponse?>` because `InvokeAsync` returns nullable. In practice the `ErrorBoundaryMiddleware` guarantees a non-null response on every path, so the nullable is paperwork rather than a real concern.
+The `FunctionHandler` signature returns `Task<APIGatewayProxyResponse?>` because `InvokeAsync` returns nullable. In practice the `ErrorBoundaryMiddleware` guarantees a non-null response on every path, so the nullable type is a formality rather than a real concern.
 
 To assert non-null at the boundary instead, do it there:
 
@@ -296,14 +296,14 @@ public async Task<APIGatewayProxyResponse> FunctionHandler(
 
 Plumber handlers are designed to be reused. The DI container, the configuration root, the compiled middleware dispatch — all of it survives between invocations. Build the handler once per Lambda container and keep it in a static field.
 
-What that buys you on a warm invocation:
+What you get on a warm invocation:
 
 - No DI container construction.
 - No configuration providers re-loaded.
 - No middleware reflection or expression-tree compilation.
 - A fresh DI scope and a fresh `RequestContext` per invocation. Singletons are shared across requests; method-injected dependencies are resolved fresh.
 
-The trade-off: any work the handler does at construction time (reading configuration, resolving singletons that hit the network) lives on the cold-start path. Keep singleton constructors lightweight, or warm them lazily inside the first middleware that needs them.
+The trade-off: any work the handler does at construction time (reading configuration, resolving singletons that make network calls) runs on the cold-start path. Keep singleton constructors lightweight, or initialize them lazily inside the first middleware that needs them.
 
 ### Instance field alternative
 
@@ -323,7 +323,7 @@ public sealed class Function
 }
 ```
 
-The Lambda runtime constructs `Function` once per container and reuses the instance, so the lifetime matches the static-field version. The static field is a touch easier to share across multiple handler classes in the same project. The instance field is easier to dispose deterministically (Lambda's container shutdown lets `Function` be collected, but it does not call `Dispose`).
+The Lambda runtime constructs `Function` once per container and reuses the instance, so the lifetime matches the static-field version. The static field is slightly easier to share across multiple handler classes in the same project. The instance field is easier to dispose deterministically (Lambda's container shutdown lets `Function` be collected, but it does not call `Dispose`).
 
 ### Deterministic disposal
 
@@ -341,7 +341,7 @@ private static RequestHandler<APIGatewayProxyRequest, APIGatewayProxyResponse> B
 }
 ```
 
-Lambda makes no promise to fire `ProcessExit` before recycling a container, but for graceful shutdown of well-behaved containers it does the job.
+Lambda makes no promise to fire `ProcessExit` before recycling a container, but for graceful shutdown of well-behaved containers it works.
 
 ## Error handling
 
@@ -361,7 +361,7 @@ public Task<APIGatewayProxyResponse?> FunctionHandler(
 }
 ```
 
-The 500-ms buffer gives the response time to serialize before Lambda kills the container. Inside `ErrorBoundaryMiddleware`, separate the catches:
+The 500-ms buffer gives the response time to serialize before Lambda terminates the container. Inside `ErrorBoundaryMiddleware`, separate the catches:
 
 ```csharp
 catch (TimeoutException)
@@ -382,7 +382,7 @@ Earlier middleware can short-circuit with a 400 response without touching the er
 
 ## Testing the pipeline
 
-The Lambda function class is a thin shim — the interesting code lives in the middleware. `PlumberApplicationFactory<TReq, TRes>` builds the real pipeline once, lets you swap selected services for stubs, and invokes the chain end to end. See [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory) for the full surface.
+The Lambda function class is a thin wrapper; the meaningful code is in the middleware. `PlumberApplicationFactory<TReq, TRes>` builds the real pipeline once, lets you swap selected services for stubs, and invokes the chain end to end. See [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory) for the full surface.
 
 ```csharp
 using Plumber.Testing;
@@ -442,8 +442,8 @@ The factory builds the real pipeline once, swaps `IJwtVerifier` for a stub, and 
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.*
-- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
+- `MSL.Plumber.Pipeline` 5.*
+- `MSL.Plumber.Pipeline.Testing` 5.* (test project)
 - `Amazon.Lambda.Core` 2.7.0
 - `Amazon.Lambda.Serialization.SystemTextJson` 2.4.5
 - `Amazon.Lambda.APIGatewayEvents` 2.7.2

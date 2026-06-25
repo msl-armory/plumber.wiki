@@ -4,7 +4,7 @@ A Plumber pipeline is a chain of small components — middleware — that runs a
 
 The shape comes from ASP.NET Core middleware, applied outside an HTTP host: console apps, AWS Lambda, queue consumers, file processors.
 
-The rest of this page covers the model and vocabulary. The [Tutorial](Tutorial) is where you write code.
+The rest of this page covers the model and vocabulary. The [Tutorial](Tutorial) shows you how to write the code.
 
 ## The problem
 
@@ -27,24 +27,24 @@ public TextReport Process(string input)
 
 This is fine while the work is short and stable.
 
-It stops being fine once you need:
+This approach stops working well once you need:
 
 - A logger and request ID consistent across every step
 - Configuration loaded once and shared
-- A DI scope per call (per-request `DbContext`, per-request `HttpClient`)
+- A dependency injection (DI) scope per call (per-request `DbContext`, per-request `HttpClient`)
 - Cancellation that flows through every step uniformly
 - New steps (caching, retries, authorization) added without touching the existing ones
 - Tests that exercise the real pipeline with selected services swapped
 
 A pipeline library lets you express each step as a small focused unit and composes them at startup. Shared infrastructure is wired up once for the chain; each step receives it the same way.
 
-You can build the same shape with decorators, chain of responsibility, or a mediator pattern. A pipeline library is what you reach for after writing that scaffolding for the third or fourth project.
+You can build the same structure with decorators, chain of responsibility, or a mediator pattern. A pipeline library is what you use after writing that scaffolding for the third or fourth project.
 
 ## The pipeline shape
 
-Execution is an onion.
+Execution follows an onion model: each middleware wraps the next one.
 
-Code *before* `await next(context)` runs going in, in registration order. Code *after* runs coming back, in reverse. A request travels inward; the response travels outward.
+Code *before* `await next(context)` runs on the way in, in registration order. Code *after* runs on the way back, in reverse order. A request moves inward through the layers; the response moves outward.
 
 ```mermaid
 sequenceDiagram
@@ -66,7 +66,7 @@ sequenceDiagram
     MW1-->>-Caller: response
 ```
 
-The shape gives you three properties for free:
+The onion model gives you three properties automatically:
 
 1. **Symmetry.** Pre- and post-processing live in the same file. A timer that starts before `next` and stops after is the canonical example.
 2. **Short-circuiting.** A middleware that wants to skip the rest simply returns without calling `next`. Validation, caching, and authorization all use this.
@@ -92,9 +92,9 @@ The Reference pages cover the full API surface — see [Building a pipeline](Bui
 
 If you've written `app.Use(...)` in a `Program.cs`, you've used this exact shape.
 
-Plumber is the same pattern — onion model, `next` delegate, per-request DI scope — applied to a typed `(TRequest, TResponse)` pair instead of `HttpContext`. The mental model transfers wholesale; the typed shape is the only real difference.
+Plumber is the same pattern — onion model, `next` delegate, per-request DI scope — applied to a typed `(TRequest, TResponse)` pair instead of `HttpContext`. The mental model transfers completely; the typed signature is the only real difference.
 
-(Steve Gordon's [walkthrough of the ASP.NET Core middleware pipeline](https://www.stevejgordon.co.uk/how-is-the-asp-net-core-middleware-pipeline-built) is the original inspiration. New to middleware? Microsoft's [primer](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/?view=aspnetcore-10.0) introduces the concept.)
+(Steve Gordon's [walkthrough of the ASP.NET Core middleware pipeline](https://www.stevejgordon.co.uk/how-is-the-asp-net-core-middleware-pipeline-built) is the original inspiration. If you are new to middleware, Microsoft's [primer](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/?view=aspnetcore-10.0) introduces the concept.)
 
 ### MediatR and command-bus libraries
 
@@ -106,19 +106,19 @@ Differences:
 - **Configuration.** MediatR drops into your existing host's DI. Plumber owns its own DI when you want it to, and reuses an existing host's DI when you have one (see [ASP.NET Core integration](Recipe-Aspnet-Host-Integration)).
 - **Fit.** MediatR fits when your application is *organized around* a command/query bus. Plumber fits when you have one request type and want to compose the steps that handle it.
 
-Use MediatR when the dispatcher is the point. Use Plumber when the pipeline is the point.
+Use MediatR when the dispatcher is the central abstraction. Use Plumber when the pipeline is the central abstraction.
 
 ### Decorator and chain of responsibility (the GoF patterns)
 
 Plumber is a concrete implementation of these patterns with the wiring done for you.
 
-If you've ever written `new LoggingDecorator(new CachingDecorator(new ValidatingDecorator(handler)))` by hand, Plumber is what you build to stop writing that line.
+If you've ever written `new LoggingDecorator(new CachingDecorator(new ValidatingDecorator(handler)))` by hand, Plumber replaces that line for you.
 
 ### Plain method chaining
 
 The straight-line version above is fine when the pipeline is short and stable.
 
-The cost of *not* using a pipeline library is invisible until you need DI scopes, uniform cancellation, consistent logging, or tests that exercise the real pipeline with selected services swapped. When you reach for any of those, a pipeline library starts paying for itself.
+The cost of *not* using a pipeline library stays hidden until you need DI scopes, uniform cancellation, consistent logging, or tests that exercise the real pipeline with selected services swapped. Once you need any of those, a pipeline library becomes worthwhile.
 
 ## When to reach for Plumber
 
@@ -130,7 +130,7 @@ Good fits:
 - File and batch processors triggered by `FileSystemWatcher` or a schedule
 - Console apps and CLI tools that need ordered, composable steps with DI and configuration
 - Webhook receivers and other request/response endpoints inside an existing host
-- Any pipeline you'd reach for ASP.NET Core middleware in, but without the web host
+- Any pipeline where you would use ASP.NET Core middleware, but without the web host
 
 The [Recipes](Home#where-to-start) section has a full walkthrough for each.
 
@@ -138,7 +138,7 @@ The [Recipes](Home#where-to-start) section has a full walkthrough for each.
 
 - **You're already inside a full host and the work *is* HTTP request handling.** Use ASP.NET Core middleware. Plumber is for the parts of your system that *aren't* HTTP request handling. (Plumber can still run inside an ASP.NET host for the non-HTTP parts — see [ASP.NET Core integration](Recipe-Aspnet-Host-Integration).)
 - **You need many request types routed by type.** That's MediatR's shape. Plumber fits one request type at a time.
-- **The work is genuinely one step.** A single function call doesn't need a pipeline library. Reach for Plumber when you have at least three steps that share infrastructure.
+- **The work is genuinely one step.** A single function call doesn't need a pipeline library. Use Plumber when you have at least three steps that share infrastructure.
 
 ## Where to next
 

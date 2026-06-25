@@ -2,7 +2,7 @@
 
 A long-running worker that picks up changed configuration — a feature flag, a batch size, a downstream URL — without redeploying or restarting the process. Plumber reads configuration once, at `Build()`, so the way to "reload" is to **rebuild a fresh handler from the recipe and swap it in**. A fresh `Build()` re-reads config from disk, so the new handler sees the new values; the old one is disposed.
 
-Plumber does not watch files for changes. That's deliberate — an in-place reload would refresh `IConfiguration` but leave the already-built pipeline, service provider, and bound options stale (a split-brain), and host-free workloads usually ship config as a new deployment anyway. This recipe is for the case where you genuinely need live reload in a process that stays up: **you own the change trigger, and you own the swap.**
+Plumber does not watch files for changes. That is deliberate: an in-place reload would refresh `IConfiguration` but leave the already-built pipeline, service provider, and bound options stale, an inconsistent state, and host-free workloads usually ship config as a new deployment anyway. This recipe is for the case where you genuinely need live reload in a process that stays up: **you own the change trigger, and you own the swap.**
 
 ## When this recipe applies
 
@@ -114,7 +114,7 @@ internal sealed class ReloadableHandler(Func<RequestHandler<string, string>> bui
 }
 ```
 
-The caveat is the one piece you can't skip: **do not `Reload()` while a request is in flight against the current handler.** The wrapper disposes the old handler the instant it swaps, so an overlapping `InvokeAsync` on the old instance would throw `ObjectDisposedException`. A sequential loop reloads between iterations, which is naturally quiescent. If your worker processes requests concurrently, you own the draining — quiesce in-flight work before calling `Reload()`, or carry a reference count and dispose the old handler only after it drains. Plumber doesn't do this for you; you know your concurrency and it doesn't.
+This is the one part you can't skip: **do not `Reload()` while a request is in flight against the current handler.** The wrapper disposes the old handler the instant it swaps, so an overlapping `InvokeAsync` on the old instance would throw `ObjectDisposedException`. A sequential loop reloads between iterations, which is naturally quiescent. If your worker processes requests concurrently, you own the draining — quiesce in-flight work before calling `Reload()`, or carry a reference count and dispose the old handler only after it drains. Plumber doesn't do this for you, because only you know your concurrency model.
 
 ## The trigger and the loop
 
@@ -154,7 +154,7 @@ Run it, and while it's looping edit `appsettings.json` — change `"Hello"` to `
 
 ## Why not just read `IConfiguration` live?
 
-A middleware that reads `configuration["Greeting"]` per request *does* see file edits if the config root reloads — but only the values it reads directly at request time. Anything captured at build time — options bound in `ConfigureServices`, a constructor-injected singleton, the middleware list itself — stays frozen until you rebuild. Rebuilding the whole handler is the only way to refresh *all* of it consistently, which is why this recipe rebuilds rather than relying on live reads.
+A middleware that reads `configuration["Greeting"]` per request *does* see file edits if the config root reloads — but only the values it reads directly at request time. Anything captured at build time — options bound in `ConfigureServices`, a constructor-injected singleton, the middleware list itself — stays fixed until you rebuild. Rebuilding the whole handler is the only way to refresh *all* of it consistently, which is why this recipe rebuilds rather than relying on live reads.
 
 ## Testing
 
@@ -182,7 +182,7 @@ The reload itself — build, swap, dispose — is just calling the recipe again;
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.x
+- `MSL.Plumber.Pipeline` 5.x
 
 ## See also
 

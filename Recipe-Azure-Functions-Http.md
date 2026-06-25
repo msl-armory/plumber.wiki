@@ -2,9 +2,9 @@
 
 An Azure Function in the .NET isolated worker model, triggered by an HTTP request, that receives an `HttpRequestData`, runs it through a Plumber pipeline, and returns an `HttpResponseData`. The pipeline shape is `(HttpRequestData, HttpResponseData)`.
 
-The interesting wrinkle is the isolated worker's own DI host. The isolated worker runs your code in a separate .NET process with its own `IHostBuilder`. Plumber can either build its own DI container alongside the worker host, or — preferred — register as a singleton inside the worker's DI and reuse the host's services. This recipe leads with the host-mode approach.
+The important detail is the isolated worker's own dependency injection host. The isolated worker runs your code in a separate .NET process with its own `IHostBuilder`. Plumber can either build its own DI container alongside the worker host or, preferably, register as a singleton inside the worker's DI and reuse the host's services. This recipe starts with the host-mode approach.
 
-Cold start matters too. The worker process is recycled after periods of inactivity, and a Plumber handler held by DI lives for the lifetime of the worker process. Build it once, share it across every invocation.
+Cold start matters too. The worker process is recycled after periods of inactivity, and a Plumber handler held by DI lives for the lifetime of the worker process. Build it once and share it across every invocation.
 
 ## Project setup
 
@@ -44,7 +44,7 @@ A representative `MyApi.Functions.csproj`:
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.0.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.0.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Http" Version="3.3.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
   </ItemGroup>
   <ItemGroup>
     <None Update="host.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
@@ -64,7 +64,7 @@ Two production patterns:
 
 ### Host-mode pipeline (recommended)
 
-The `Pipeline` class only knows how to add middleware — there is no builder, because the DI container is owned by the worker host.
+The `Pipeline` class only adds middleware; there is no builder, because the worker host owns the DI container.
 
 ```csharp
 using Microsoft.Azure.Functions.Worker.Http;
@@ -110,7 +110,7 @@ internal static class Pipeline
 }
 ```
 
-This works, at the cost of duplicating service registrations between the worker host and the Plumber builder. Reach for it when the pipeline is genuinely independent of the host — for example, a queue-trigger Function whose pipeline you also want to run from a CLI test harness with its own DI.
+This works, at the cost of duplicating service registrations between the worker host and the Plumber builder. Use it when the pipeline is genuinely independent of the host — for example, a queue-trigger Function whose pipeline you also want to run from a CLI test harness with its own DI.
 
 ## Middleware
 
@@ -268,7 +268,7 @@ internal sealed class GreetingMiddleware(
 
 ## The entry point
 
-Two pieces: a `Program.cs` that builds the host, and a `[Function]`-attributed method that handles the trigger. Plumber slots into both.
+There are two pieces: a `Program.cs` that builds the host, and a `[Function]`-attributed method that handles the trigger. Plumber fits into both.
 
 ### Program.cs — register the handler as a singleton
 
@@ -339,7 +339,7 @@ Things that help:
 
 - Keep singleton constructors lightweight. Network calls in `IGreetingService`'s constructor add to cold-start latency on every container.
 - Eagerly resolve the handler at startup to move the lazy pipeline build off the first request: `var _ = serviceProvider.GetRequiredService<RequestHandler<HttpRequestData, HttpResponseData>>();` followed by a noop `InvokeAsync` warms it.
-- Premium and Dedicated plans keep the worker resident, so cold starts are rare. On Consumption, every scale-out event pays it once.
+- Premium and Dedicated plans keep the worker resident, so cold starts are rare. On Consumption, every scale-out event incurs it once.
 
 ## Error handling
 
@@ -409,18 +409,18 @@ public sealed class GreetingPipelineTests
 }
 ```
 
-Faking `HttpRequestData` is the awkward bit — the type is abstract and tightly coupled to the worker context. Two options:
+Faking `HttpRequestData` is the awkward part — the type is abstract and tightly coupled to the worker context. Two options:
 
 - Use the helpers from `Microsoft.Azure.Functions.Worker.Testing` (still in preview at time of writing).
 - Build a small `FakeHttpRequestData : HttpRequestData` in your test project that overrides the members you actually exercise.
 
-The pipeline itself is easy to test; the runtime types around it are the rough edge.
+The pipeline itself is easy to test; the runtime types around it are the difficult part.
 
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.*
-- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
+- `MSL.Plumber.Pipeline` 5.*
+- `MSL.Plumber.Pipeline.Testing` 5.* (test project)
 - `Microsoft.Azure.Functions.Worker` 2.0.0
 - `Microsoft.Azure.Functions.Worker.Sdk` 2.0.0
 - `Microsoft.Azure.Functions.Worker.Extensions.Http` 3.3.0

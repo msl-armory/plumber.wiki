@@ -106,7 +106,7 @@ Three observations:
 
 **`Configure` takes a built handler and returns it.** The middleware chain is registered with `.Use(...)` calls. It returns the same handler instance — `.Use()` is fluent. The `[SuppressMessage]` attribute acknowledges an IDisposable-analyzer warning: the returned handler "looks like" a new instance to the analyzer, but it isn't.
 
-**`Build` composes the two halves** — `Configure(CreateBuilder(args).Build())`. This is what `Program.cs` calls. The split is invisible to a normal run; it pays for itself only at test time.
+**`Build` composes the two halves** — `Configure(CreateBuilder(args).Build())`. This is what `Program.cs` calls. The split has no effect on a normal run; it matters only at test time.
 
 ### Serilog request logging
 
@@ -122,7 +122,7 @@ Three observations:
 
 Configuration is wired via `ConfigureConfiguration((config, _) => config.AddInMemoryCollection(...))` rather than `AddInMemoryCollection(...)` directly on the builder. Both work and produce the same result. The callback form is shown here to demonstrate the escape hatch for ad-hoc cases — any extension method on `IConfigurationBuilder` is reachable from inside the callback.
 
-The seeded values (`TokenizerOptions.Defaults.Separators` etc.) are intentionally redundant with `TokenizerOptions.Defaults`. The seed exists so `configuration.GetSection(...).Get<TokenizerOptions>()` inside `ConfigureServices` always returns a non-null POCO even before the user supplies an `appsettings.json`. The `?? TokenizerOptions.Defaults` fallback is belt-and-suspenders.
+The seeded values (`TokenizerOptions.Defaults.Separators` etc.) are intentionally redundant with `TokenizerOptions.Defaults`. The seed exists so `configuration.GetSection(...).Get<TokenizerOptions>()` inside `ConfigureServices` always returns a non-null POCO even before the user supplies an `appsettings.json`. The `?? TokenizerOptions.Defaults` fallback is a redundant safeguard.
 
 ## Program.cs — wiring input to the pipeline
 
@@ -175,7 +175,7 @@ The exit-code contract is part of the CLI surface:
 | `1` | The pipeline returned `null` (no middleware assigned `context.Response`) |
 | `2` | The pipeline returned a `TextReport` whose `ErrorMessage` is set |
 
-`InvokeAsync` returns `Task<TResponse?>`. The response is nullable because nothing forces a middleware to set `context.Response`. Code `1` covers the case where the pipeline ran to completion but no middleware populated the response slot. In this app `ReportMiddleware` always sets `context.Response`, so code `1` is unreachable in practice — but the check is cheap and the program is honest about the type.
+`InvokeAsync` returns `Task<TResponse?>`. The response is nullable because nothing forces a middleware to set `context.Response`. Code `1` covers the case where the pipeline ran to completion but no middleware populated the response slot. In this app `ReportMiddleware` always sets `context.Response`, so code `1` is unreachable in practice — but the check is cheap and the program stays accurate about the nullable type.
 
 The `using var handler = Pipeline.Build(args);` line matters. `RequestHandler<TReq, TRes>` is `IDisposable` and owns the service provider `Build()` constructed. Letting the handler go out of scope without disposing it leaks the provider, the `IConfiguration` root, and any `IDisposable` services.
 
@@ -216,7 +216,7 @@ internal sealed class ValidationMiddleware(RequestMiddleware<string, TextReport>
 }
 ```
 
-The pattern: assign `context.Response` to a fully-populated record, then return `Task.CompletedTask` *without calling `next(context)`*. The rest of the pipeline does not run. The timing wrapper that wraps the whole chain still observes the response on the way out and rewrites its `Elapsed` field — that is the symmetry of the onion model in action.
+The pattern: assign `context.Response` to a fully-populated record, then return `Task.CompletedTask` *without calling `next(context)`*. The rest of the pipeline does not run. The timing wrapper that wraps the whole chain still observes the response on the way out and rewrites its `Elapsed` field — that is the symmetry of the onion model.
 
 `Elapsed: TimeSpan.Zero` here is a placeholder; the timing wrapper at the outer layer overwrites it. Sample.Cli's tests verify that — `ShortCircuitStillRecordsElapsedAsync` asserts that even the validation short-circuit comes back with a non-zero `Elapsed`, because the timing wrapper sits *outside* `ValidationMiddleware`.
 
@@ -333,7 +333,7 @@ That is why `ShortCircuitStillRecordsElapsedAsync` in the test project passes: w
 
 `TextReport` is a record. Records support `with` expressions to produce a copy with selected fields changed. To rewrite only the `Elapsed` field, the wrapper does `response with { Elapsed = ... }` and assigns the new instance back to `context.Response`. The original record is left untouched; nothing mutates in place.
 
-This pattern is broadly useful in any pipeline whose response is a record — wrap, observe, enrich.
+This pattern is broadly useful in any pipeline whose response is a record: wrap the chain, observe the response, and enrich it.
 
 The logic lives outside the class middleware on purpose. It is pre/post symmetry around the entire chain. Pulling it into a class middleware would work, but the delegate form makes the structure obvious in one place and avoids an extra file for what is genuinely a one-off transformation.
 
@@ -384,7 +384,7 @@ private static PlumberApplicationFactory<string, TextReport> CreateFactory() =>
 
 The factory holds references to both halves and only invokes them when `CreateHandler()` (or `InvokeAsync(...)`) is called. Between construction and that first call, tests register hooks — `WithServices`, `WithBuilder`, `WithLogging`, `WithConfiguration`, `WithInMemorySettings` — that the factory weaves into the builder before calling `Build()`.
 
-That is the moment the split pays off: the factory slips its hooks in *between* the un-built builder and the built handler, and the only way to do that without rebuilding the application's whole pipeline configuration is to keep the two halves as separate methods.
+That is where the split helps: the factory inserts its hooks *between* the un-built builder and the built handler, and the only way to do that without rebuilding the application's whole pipeline configuration is to keep the two halves as separate methods.
 
 The full surface — every `With*` hook, the `CreateHandler` idempotency rule, the freeze-after-create semantics — is on the [PlumberApplicationFactory](PlumberApplicationFactory) page. The [Testing](Testing) page covers the broader strategy of when to reach for the factory versus direct invocation.
 

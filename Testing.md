@@ -1,8 +1,8 @@
 # Testing
 
-Plumber pipelines test through the same surface you use in production: a builder, a handler, and `InvokeAsync`. There's no test runner to wire up, no mock host to spin up, no special pipeline-under-test mode. Build the real handler in your test, swap the services you want to control, and invoke it.
+Plumber pipelines test through the same surface you use in production: a builder, a handler, and `InvokeAsync`. You don't need to wire up a test runner, set up a mock host, or use a special pipeline-under-test mode. Build the real handler in your test, swap the services you want to control, and invoke it.
 
-The strategy lives here. The mechanical surface of the testing factory lives on the dedicated [PlumberApplicationFactory](PlumberApplicationFactory) page.
+This page covers testing strategy. The mechanical surface of the testing factory is documented on the [PlumberApplicationFactory](PlumberApplicationFactory) page.
 
 ## Why test the pipeline as a whole
 
@@ -13,7 +13,7 @@ Per-middleware unit tests — instantiate the class, call `InvokeAsync` with a h
 - **Configuration plumbing.** If `TokenizerOptions` is meant to be bound from `appsettings.json`, a test that hand-constructs the options doesn't exercise the binding. Build the real pipeline and the binding either works or it throws.
 - **Cross-middleware state.** Middleware that reads `context.Data["tokens"]` depends on an earlier middleware writing it under that exact key. Constants help (`DataKeys`), but tests that exercise the chain catch the typos constants can't.
 
-The wiring between middleware *is* the behavior. Tests that build the real handler exercise the wiring.
+The wiring between middleware is the behavior. Tests that build the real handler exercise that wiring.
 
 ## Two approaches
 
@@ -46,7 +46,7 @@ public async Task NormalizeMiddlewareLowercasesInputAsync()
 }
 ```
 
-This is the lowest-overhead option. Take a project reference to `Plumber` and you're done. It's the right choice when:
+This is the lowest-overhead option. Add a project reference to `Plumber` and you have everything you need. It's the right choice when:
 
 - You want to exercise a single middleware (or a small slice of the chain) in context, with one or two stubs.
 - You're writing a regression test for a specific bug and want full control of the middleware list.

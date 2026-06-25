@@ -98,9 +98,9 @@ echo "hello" | dotnet run
 # received 6 chars
 ```
 
-The trailing newline counts. That is the entire shape of a Plumber pipeline: a typed builder, a built handler, a chain of middleware, and a call to invoke.
+The trailing newline counts. A Plumber pipeline has four pieces: a typed builder, a built handler, a chain of middleware, and a call to invoke.
 
-Everything else in this tutorial layers more behavior onto this skeleton.
+Everything else in this tutorial adds more behavior onto this basic structure.
 
 ## Switching the response type to something useful
 
@@ -376,7 +376,7 @@ Two notes on the shape:
 - `context.ThrowIfCanceled()` checks the per-request cancellation token and throws `OperationCanceledException` if the caller cancelled. The terminal middleware at the end of the pipeline already does this before invoking, so the explicit call here is defense-in-depth — useful in middleware that does meaningful work *before* deferring to `next`.
 - Resolving `ILogParser` via method injection works regardless of how it is registered (`AddSingleton`, `AddScoped`, `AddTransient`). Each call to `handler.InvokeAsync` opens a new DI scope, runs the pipeline against that scope, and disposes it on the way out.
 
-The pipeline is end-to-end working. The next section pulls the sample-error limit out of code into configuration.
+The pipeline now works end-to-end. The next section moves the sample-error limit out of code and into configuration.
 
 ## Adding configuration
 
@@ -556,7 +556,7 @@ The middleware itself is constructed once and reused; constructor parameters are
 
 `SummarizeMiddleware` currently does two jobs: parsing and summarizing. Split them so each step is a single, focused unit. They share intermediate state through `RequestContext.Data`.
 
-A small constants class keeps the string keys honest:
+A small constants class keeps the string keys consistent:
 
 ```csharp
 namespace LogSummary;
@@ -864,7 +864,7 @@ Run it end-to-end:
 cat sample.log | dotnet run
 ```
 
-The split between `CreateBuilder` and `Configure` is the move that unlocks testing. The next section shows why.
+The split between `CreateBuilder` and `Configure` is what makes testing possible. The next section shows why.
 
 ## Adding a test
 
@@ -884,7 +884,7 @@ dotnet add package MSL.Plumber.Pipeline.Testing
 
 See [Testing](Testing) for the broader testing strategy.
 
-A direct end-to-end test against the built handler is the simplest possible thing:
+A direct end-to-end test against the built handler is the simplest approach:
 
 ```csharp
 using LogSummary;
@@ -990,7 +990,7 @@ Run the tests:
 dotnet test
 ```
 
-All green. You now have a working pipeline with end-to-end tests, factory-based tests, and a clean split between building and configuring that supports both styles.
+All tests pass. You now have a working pipeline with end-to-end tests, factory-based tests, and a clean split between building and configuring that supports both styles.
 
 ## Where to next
 

@@ -2,7 +2,7 @@
 
 An AWS Lambda function triggered by an SQS queue that receives an `SQSEvent` (a batch of messages) and returns an `SQSBatchResponse` listing the failed messages. Lambda re-queues only the listed messages; everything else is acknowledged. The pipeline shape is `(SQSEvent, SQSBatchResponse)`.
 
-The interesting wrinkle is **partial-batch failure**. A consumer that throws on the first bad message forces SQS to retry the entire batch — every successful message gets reprocessed, idempotency assumptions get violated, and a single poison pill blocks the whole queue. `SQSBatchResponse.BatchItemFailures` lets you fail individual messages while acknowledging the rest. Plumber's job is to coordinate per-message processing and collect failures into that response.
+The important detail here is **partial-batch failure**. A consumer that throws on the first bad message forces SQS to retry the entire batch: every successful message gets reprocessed, idempotency assumptions get violated, and a single poison message blocks the whole queue. `SQSBatchResponse.BatchItemFailures` lets you fail individual messages while acknowledging the rest. Plumber coordinates per-message processing and collects failures into that response.
 
 ## Project setup
 
@@ -36,7 +36,7 @@ A representative `MyQueue.Lambda.csproj`:
     <PackageReference Include="Amazon.Lambda.Core" Version="2.7.0" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="2.4.5" />
     <PackageReference Include="Amazon.Lambda.SQSEvents" Version="2.3.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="3.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
   </ItemGroup>
 </Project>
 ```
@@ -49,7 +49,7 @@ The function's event source mapping must have `ReportBatchItemFailures` enabled 
 
 ## The pipeline
 
-Two layers: an outer pipeline that handles the whole batch, and a per-message processor invoked by a fan-out middleware. The outer pipeline is what Plumber compiles. The inner processor can be a plain method, a service, or a second Plumber handler if you want middleware around individual messages.
+The pipeline has two layers: an outer pipeline that handles the whole batch, and a per-message processor invoked by a fan-out middleware. Plumber compiles the outer pipeline. The inner processor can be a plain method, a service, or a second Plumber handler if you want middleware around individual messages.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
@@ -181,7 +181,7 @@ For a processor that is itself a pipeline — its own validation, retry, and per
 
 ### IOrderProcessor
 
-A plain interface. The implementation is whatever your domain needs; the relevant contract is that `ProcessAsync` either returns or throws.
+This is a plain interface. The implementation is whatever your domain needs; the relevant contract is that `ProcessAsync` either returns or throws.
 
 ```csharp
 using Amazon.Lambda.SQSEvents;
@@ -234,7 +234,7 @@ The `?? new SQSBatchResponse([])` fallback covers the case where the pipeline di
 
 ## Fire-and-forget variant: `(SQSEvent, Unit)`
 
-When all-or-nothing acknowledgement is the right fit — every message in a batch goes to the same downstream system that rejects the whole batch on any failure — drop the `SQSBatchResponse` and use `Unit`:
+When all-or-nothing acknowledgement is appropriate — every message in a batch goes to the same downstream system that rejects the whole batch on any failure — drop the `SQSBatchResponse` and use `Unit`:
 
 ```csharp
 using var handler = RequestHandlerBuilder
@@ -249,13 +249,13 @@ public async Task FunctionHandler(SQSEvent sqsEvent, ILambdaContext context)
 }
 ```
 
-The fan-out middleware in this variant rethrows on the first failure (or aggregates them into a single exception) so the Lambda invocation fails and SQS retries the whole batch. The `SQSBatchResponse` shape is strictly more flexible — lead with it unless you have a specific reason to prefer all-or-nothing.
+The fan-out middleware in this variant rethrows on the first failure (or aggregates them into a single exception) so the Lambda invocation fails and SQS retries the whole batch. The `SQSBatchResponse` shape is strictly more flexible, so use it unless you have a specific reason to prefer all-or-nothing.
 
 ## Cold-start and lifetime considerations
 
-Build the handler once per container in a `static readonly` initializer. The compiled middleware dispatch, the DI container, and any singletons survive between invocations. Each `InvokeAsync` creates a fresh DI scope. (See the [API Gateway recipe](Recipe-Aws-Lambda-Api-Gateway) for the full cold-start playbook — same shape applies here.)
+Build the handler once per container in a `static readonly` initializer. The compiled middleware dispatch, the DI container, and any singletons survive between invocations. Each `InvokeAsync` creates a fresh DI scope. (See the [API Gateway recipe](Recipe-Aws-Lambda-Api-Gateway) for the full cold-start guidance; the same approach applies here.)
 
-For SQS specifically, **batch size matters for cold-start economics**. A function with `BatchSize = 10` amortizes the cold start across ten messages; a function with `BatchSize = 1` pays the cold start per message. For bursty, infrequent workloads, raise the batch size — the partial-batch failure semantics keep failure isolation intact regardless.
+For SQS specifically, **batch size matters for cold-start economics**. A function with `BatchSize = 10` amortizes the cold start across ten messages; a function with `BatchSize = 1` incurs the cold start on every message. For bursty, infrequent workloads, raise the batch size — the partial-batch failure semantics keep failure isolation intact regardless.
 
 ## Error handling and partial failures
 
@@ -263,9 +263,9 @@ The middleware pattern (catch in `FanOutMiddleware`, add to failures list, conti
 
 ### Cancellation mid-batch
 
-When the Lambda is about to time out, the linked cancellation token fires. The fan-out re-throws `OperationCanceledException`, which propagates past the logging middleware and out of the pipeline. The Lambda host sees the exception and treats the entire batch as failed (because no `BatchItemFailures` was returned) — which is the right call, since messages already processed successfully are now subject to redelivery via visibility timeout.
+When the Lambda is about to time out, the linked cancellation token fires. The fan-out re-throws `OperationCanceledException`, which propagates past the logging middleware and out of the pipeline. The Lambda host sees the exception and treats the entire batch as failed (because no `BatchItemFailures` was returned), which is correct, since messages already processed successfully are now subject to redelivery via visibility timeout.
 
-To prefer "report what we got and let the rest re-queue," catch `OperationCanceledException` in `FanOutMiddleware` instead of re-throwing, mark the unprocessed remainder as failures, and assign `context.Response`.
+To instead report the messages already processed and let the rest re-queue, catch `OperationCanceledException` in `FanOutMiddleware` instead of re-throwing, mark the unprocessed remainder as failures, and assign `context.Response`.
 
 ### Idempotency
 
@@ -273,7 +273,7 @@ SQS guarantees at-least-once delivery. Whether you use partial-batch failure or 
 
 ### Poison messages
 
-A message that always fails will be re-queued forever. Configure a redrive policy with a dead-letter queue and a `maxReceiveCount` so unprocessable messages eventually move out of the way. The pipeline does not need to know about the DLQ — that's an SQS-side concern.
+A message that always fails will be re-queued forever. Configure a redrive policy with a dead-letter queue and a `maxReceiveCount` so unprocessable messages are eventually removed. The pipeline does not need to know about the DLQ; that's an SQS-side concern.
 
 ### Logging the failure cause
 
@@ -281,7 +281,7 @@ The `BatchItemFailure` shape only carries the message ID; the failure reason has
 
 ## Testing the pipeline
 
-The fan-out logic is the interesting code. `PlumberApplicationFactory<TReq, TRes>` builds the real pipeline once and lets you swap selected services for stubs — here, an `IOrderProcessor` that fails on a known message ID. See [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory) for the full surface.
+The fan-out logic is the important part to test. `PlumberApplicationFactory<TReq, TRes>` builds the real pipeline once and lets you swap selected services for stubs — here, an `IOrderProcessor` that fails on a known message ID. See [Testing](Testing) and [PlumberApplicationFactory](PlumberApplicationFactory) for the full surface.
 
 ```csharp
 using Plumber.Testing;
@@ -332,8 +332,8 @@ public sealed class FanOutTests
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.*
-- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
+- `MSL.Plumber.Pipeline` 5.*
+- `MSL.Plumber.Pipeline.Testing` 5.* (test project)
 - `Amazon.Lambda.Core` 2.7.0
 - `Amazon.Lambda.Serialization.SystemTextJson` 2.4.5
 - `Amazon.Lambda.SQSEvents` 2.3.0

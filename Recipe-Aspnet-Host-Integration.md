@@ -1,8 +1,8 @@
 # ASP.NET Core Host Integration
 
-A typed pipeline that lives inside an existing ASP.NET Core host and reuses the host's DI, configuration, and logging. The endpoint receives a request, hands it to a `RequestHandler<TReq, TRes>` registered as a singleton in `builder.Services`, and the handler runs the request through middleware that resolve services from the host's container.
+A typed pipeline that runs inside an existing ASP.NET Core host and reuses the host's dependency injection, configuration, and logging. The endpoint receives a request, hands it to a `RequestHandler<TReq, TRes>` registered as a singleton in `builder.Services`, and the handler runs the request through middleware that resolve services from the host's container.
 
-This is the v3 flagship use case. The work is something like a webhook endpoint that needs to validate a signature, parse a payload, dispatch to a workflow, and write to two stores. Or a scheduled job that fans out to a handful of services. Or an internal API endpoint with five steps that each want their own logger and their own scope. The host already owns DI; Plumber rides along.
+This is the v3 flagship use case. The work might be a webhook endpoint that validates a signature, parses a payload, dispatches to a workflow, and writes to two stores. It might be a scheduled job that calls several services, or an internal API endpoint with five steps that each need their own logger and their own scope. The host already owns dependency injection, and Plumber reuses it.
 
 ## When this recipe applies
 
@@ -13,11 +13,11 @@ Reach for host-mode integration when:
 - You want each step in the pipeline to be a small, testable unit with access to the same DI container the rest of your app uses.
 - You'd rather have one DI graph than two.
 
-The standalone `RequestHandlerBuilder<TReq, TRes>.Build()` path is the right call when you have *no* host — a Lambda function, a queue-polling console app, a CLI tool. Inside an ASP.NET Core app, building a second DI container next to the host's is wasted work. Host-mode lets the handler share the host's `IServiceProvider`.
+The standalone `RequestHandlerBuilder<TReq, TRes>.Build()` path is the right choice when you have *no* host — a Lambda function, a queue-polling console app, a CLI tool. Inside an ASP.NET Core app, building a second DI container next to the host's is wasted work. Host-mode lets the handler share the host's `IServiceProvider`.
 
 ## Why host-mode
 
-One DI graph for the whole app. `IMyService` is registered exactly once, in `builder.Services`, and any other part of the app that wants it gets the same registration. The handler, the controllers, the middleware, the hosted services — all reading from the same container.
+The whole app uses one DI graph. `IMyService` is registered exactly once, in `builder.Services`, and any other part of the app that wants it gets the same registration. The handler, the controllers, the middleware, the hosted services — all reading from the same container.
 
 The two paths produce a `RequestHandler<TRequest, TResponse>` with the same surface. The difference is who owns the `IServiceProvider`.
 
@@ -37,7 +37,7 @@ var handler = RequestHandler
     .Use<MyMiddleware>();
 ```
 
-In standalone mode the handler is `using`-disposed and the service provider it built dies with it. In host-mode the handler holds a reference to the host's provider but does not own it — `Dispose` on the handler does not touch the provider. The host's lifetime governs the provider; Plumber rides along.
+In standalone mode the handler is `using`-disposed and the service provider it built dies with it. In host-mode the handler holds a reference to the host's provider but does not own it — `Dispose` on the handler does not touch the provider. The host's lifetime governs the provider; Plumber only uses it.
 
 ## Project setup
 
@@ -49,11 +49,11 @@ cd Webhook.Api
 dotnet add package MSL.Plumber.Pipeline
 ```
 
-Plumber targets .NET 10. The ASP.NET Core 10 templates target the same framework, so no extra version juggling.
+Plumber targets .NET 10. The ASP.NET Core 10 templates target the same framework, so you don't need to reconcile versions.
 
 ## Defining the pipeline
 
-The README's `CreateBuilder` + `Configure` split exists for the standalone case. Host-mode collapses it: the host already built DI, so there's no builder to configure. You define a single `Configure` method that takes the host-mode-created handler and adds middleware:
+The README's `CreateBuilder` + `Configure` split exists for the standalone case. Host-mode removes that split: the host already built DI, so there's no builder to configure. You define a single `Configure` method that takes the host-mode-created handler and adds middleware:
 
 ```csharp
 internal static class ProcessingPipeline
@@ -67,7 +67,7 @@ internal static class ProcessingPipeline
 }
 ```
 
-Three middleware classes — each in its own file, each with its own dependencies, each independently testable. The pipeline's shape lives in one place.
+Each of the three middleware classes lives in its own file, has its own dependencies, and is independently testable. The pipeline's shape is defined in one place.
 
 The request and response types are records:
 
@@ -77,7 +77,7 @@ public sealed record ProcessRequest(string Tenant, JsonElement Payload);
 public sealed record ProcessResponse(string CorrelationId, string Status);
 ```
 
-A middleware example, to make the shape concrete:
+Here is an example middleware:
 
 ```csharp
 internal sealed class ValidationMiddleware(
@@ -123,7 +123,7 @@ The handler is reusable. It compiles its middleware dispatch once (expression tr
 
 Each call to `InvokeAsync` creates its own DI scope from the host's `IServiceScopeFactory`, so per-request services are fresh on every call. The singleton handler holds only registration-time state.
 
-Registering the handler as scoped or transient would defeat the point. You'd rebuild the same compiled pipeline on every HTTP request and pay the registration cost over and over.
+Registering the handler as scoped or transient wastes that work. You'd rebuild the same compiled pipeline on every HTTP request and pay the registration cost over and over.
 
 ### Cleaning up Program.cs
 
@@ -164,7 +164,7 @@ app.Run();
 
 Two things worth pointing out.
 
-The `CancellationToken` parameter is the one ASP.NET Core gives you — the request-aborted token. Pass it to `InvokeAsync` and Plumber threads it through every middleware. When the client hangs up, the pipeline cancels.
+The `CancellationToken` parameter is the one ASP.NET Core gives you — the request-aborted token. Pass it to `InvokeAsync` and Plumber passes it through every middleware. When the client disconnects, the pipeline cancels.
 
 `InvokeAsync` returns `Task<TResponse?>`. The response is null when no middleware assigned `context.Response`. In a webhook-style pipeline the dispatcher should always set a response, so a null return signals a bug. Logging or returning a 500 is reasonable.
 
@@ -196,12 +196,12 @@ In `RequestHandler<TRequest, TResponse>`, the `ownsProvider` flag is `false` for
 
 Practically:
 
-- In production, the handler is a singleton and the host runs the show. Wrapping it in `using` would dispose it after the first call, and subsequent calls would throw `ObjectDisposedException`. Let the DI container handle its lifetime.
+- In production, the handler is a singleton and the host manages its lifetime. Wrapping it in `using` would dispose it after the first call, and subsequent calls would throw `ObjectDisposedException`. Let the DI container handle its lifetime.
 - In tests, you can wrap a host-mode handler in `using` if you want explicit cleanup. The provider it points at is unaffected — only the handler itself is marked disposed.
 
 The standalone path is different. `using var handler = builder.Build()` is mandatory there because Plumber owns the provider and disposing the handler is the only thing that disposes the provider.
 
-The rule of thumb is *match disposal to ownership*. Owns the provider, dispose it. Doesn't own it, leave it alone.
+The general rule is to match disposal to ownership. If Plumber owns the provider, dispose it. If it doesn't own the provider, leave it alone.
 
 ## TimeProvider
 
@@ -259,11 +259,11 @@ internal sealed class DispatchMiddleware(
 
 The dispatch is compiled to an expression tree once per registration, so per-invocation reflection cost is zero. Method-injected parameters are resolved through `GetRequiredService`, so a missing registration throws fast and clearly at invocation time.
 
-Put another way: anything you'd inject into a controller, you can inject into a Plumber middleware the same way. Constructor for singletons, `InvokeAsync` parameters for everything else.
+In short, anything you'd inject into a controller, you can inject into a Plumber middleware the same way: use the constructor for singletons and `InvokeAsync` parameters for everything else.
 
 ## Sharing data between middleware
 
-Use `RequestContext.Data` for state that flows down the chain. The dictionary is allocated lazily — if your pipeline has nothing to share, you pay nothing.
+Use `RequestContext.Data` for state that flows down the chain. The dictionary is allocated lazily — if your pipeline has nothing to share, it allocates nothing.
 
 ```csharp
 // In ValidationMiddleware
@@ -320,7 +320,7 @@ public sealed class ProcessingPipelineTests : IClassFixture<WebApplicationFactor
 }
 ```
 
-Two complementary test styles. Resolving the handler directly from `factory.Services` lets you hit the pipeline without going through Kestrel — fast, deterministic, easy to assert against typed responses. `factory.CreateClient()` wraps the whole stack and is the right shape for testing the endpoint, status codes, and content negotiation.
+These two test styles complement each other. Resolving the handler directly from `factory.Services` lets you invoke the pipeline without going through Kestrel, which is fast, deterministic, and easy to assert against typed responses. `factory.CreateClient()` wraps the whole stack and is the right approach for testing the endpoint, status codes, and content negotiation.
 
 For more on factory-based testing of standalone pipelines, see [PlumberApplicationFactory](PlumberApplicationFactory) — a test-host equivalent that wraps a standalone builder. For the general testing strategy of direct invocation vs factory, see [Testing](Testing).
 
@@ -328,7 +328,7 @@ For more on factory-based testing of standalone pipelines, see [PlumberApplicati
 
 - .NET 10
 - ASP.NET Core 10
-- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline` 5.*
 - `Microsoft.AspNetCore.Mvc.Testing` 10.0.0
 
 ## See also

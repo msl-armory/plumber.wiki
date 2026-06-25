@@ -1,6 +1,24 @@
 # Migration
 
-Major-version migrations for Plumber, newest first. Sections accumulate as new majors ship; older sections stay for historical reference.
+Major-version migrations for Plumber, newest first. Each major version adds a section; earlier sections remain for reference.
+
+## v4.x to v5.x
+
+v5 makes no breaking changes. Code that compiles against v4 compiles against v5 without modification. The public API of `MSL.Plumber.Pipeline` is unchanged, and the target framework remains .NET 10. To upgrade, update the package version:
+
+```bash
+dotnet add package MSL.Plumber.Pipeline
+```
+
+v5 adds two optional packages. Install either one only if your application needs it.
+
+### Serilog request logging
+
+`MSL.Plumber.Serilog.Extensions` adds per-request Serilog request logging as middleware. It is optional and does not change the core pipeline. See [Serilog Extensions](Serilog-Extensions).
+
+### OpenTelemetry tracing and metrics
+
+`MSL.Plumber.Diagnostics` adds two middleware that instrument each request: a tracing span and a set of metrics. They record to the in-box `System.Diagnostics.ActivitySource` and `Meter`, so the package carries no OpenTelemetry SDK dependency. See [Diagnostics](Diagnostics).
 
 ## v3.x to v4.x
 
@@ -206,10 +224,6 @@ var response = await handler.InvokeAsync(request);
 ```
 
 The exception is host-mode handlers built via `RequestHandler.Create(IServiceProvider)` — those reuse an externally-owned provider and leave it untouched on `Dispose`. The wrapping `using` only marks the handler itself disposed.
-
-## Future migrations
-
-Future major-version migrations will be appended below as new sections; v2 to v3 stays at the top for now since it is the only one.
 
 ## See also
 

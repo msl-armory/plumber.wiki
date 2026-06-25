@@ -5,7 +5,7 @@
 
 *Another weapon from the MSL Armory*
 
-Middleware pipelines for host-free .NET projects. The same shape ASP.NET Core gives web apps — request, response, a chain of steps with DI and configuration — for console apps, AWS Lambdas, Azure Functions, queue consumers, file processors, and anything else that lives outside a host.
+Middleware pipelines for host-free .NET projects. Plumber brings the ASP.NET Core middleware model — a request, a response, and a chain of steps with dependency injection and configuration — to .NET projects that run without a host: console apps, AWS Lambdas, Azure Functions, queue consumers, file processors, and similar workloads.
 
 ```bash
 dotnet add package MSL.Plumber.Pipeline
@@ -47,7 +47,7 @@ Console.WriteLine(greeting); // Hello, World!
 - [File watcher / batch processor](Recipe-File-Watcher)
 - [Configuration reload without a restart](Recipe-Configuration-Reload)
 
-**Migrating from an earlier version?** See [Migration](Migration). v3 reshaped the public API around concrete types and explicit configuration, and v4 changed configuration defaults and disposal; the page covers each break with before/after.
+**Migrating from an earlier version?** See [Migration](Migration). v5 adds two optional packages and makes no breaking changes. v4 changed configuration defaults and disposal, and v3 reshaped the public API around concrete types and explicit configuration. The page documents each change with before-and-after examples.
 
 ## The Plumber packages
 
@@ -58,6 +58,6 @@ Console.WriteLine(greeting); // Hello, World!
 
 ## Scope of this wiki
 
-These pages document Plumber **v4.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/marklauter/plumber/releases/tag/v2.3.3) for anyone still on the previous line.
+These pages document Plumber **v5.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/marklauter/plumber/releases/tag/v2.3.3) for projects still on the v2 line.
 
 Plumber targets .NET 10. The [README](https://github.com/marklauter/plumber/blob/main/README.md) in the repository root is the canonical short-form reference; this wiki expands on it with beginner content, recipes, and per-type API reference.

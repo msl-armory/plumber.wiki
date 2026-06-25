@@ -1,6 +1,6 @@
 # Serilog Extensions
 
-`MSL.Plumber.Serilog.Extensions` adds one middleware that emits a single structured Serilog event when a request completes — carrying the request id, elapsed time, trace and span ids, and anything you enrich onto Serilog's `DiagnosticContext` during the request. It's the request-logging line you'd otherwise hand-write at the top of every pipeline.
+`MSL.Plumber.Serilog.Extensions` adds one middleware that emits a single structured Serilog event when a request completes — carrying the request id, elapsed time, trace and span ids, and anything you enrich onto Serilog's `DiagnosticContext` during the request. It replaces the request-logging code you would otherwise write at the top of every pipeline.
 
 This page covers wiring it up and the logging behavior. The full options surface lives on [RequestLoggerOptions](Request-Logger-Options).
 
@@ -68,7 +68,7 @@ handler.UseSerilogRequestLogging(options =>
 });
 ```
 
-One completion event then carries `Request`, `Response`, `RequestId`, `Elapsed`, and the trace ids — a single line that describes the whole request rather than a scatter of log statements.
+One completion event then carries `Request`, `Response`, `RequestId`, `Elapsed`, and the trace ids — a single event that describes the whole request instead of multiple separate log statements.
 
 ## Configuring
 

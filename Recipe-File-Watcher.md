@@ -23,7 +23,7 @@ dotnet add package MSL.Plumber.Pipeline
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
-That's the full dependency list. No host, no EF, no HTTP — just the pipeline library and a console logger.
+That is the complete dependency list: no host, no EF Core, and no HTTP, only the pipeline library and a console logger.
 
 ## Request and response
 
@@ -47,7 +47,7 @@ Validation checks size, extension, and whether the file is still locked. Files t
 
 #### `FileSystemWatcher` fires before the file is fully written
 
-`FileSystemWatcher` has a habit of firing before the upstream process has finished writing. The validation middleware retries the file-open a few times before giving up. Five attempts spaced 200 ms apart is enough for most upload patterns. The retry honors the cancellation token, so a Ctrl-C during the wait still tears down promptly.
+`FileSystemWatcher` often fires before the upstream process has finished writing the file. The validation middleware retries the file open a few times before giving up. Five attempts spaced 200 ms apart is enough for most upload patterns. The retry honors the cancellation token, so a Ctrl-C during the wait still shuts down promptly.
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -164,11 +164,11 @@ internal sealed class ParseMiddleware(
 internal record Payload(string Id, string[] Items);
 ```
 
-The `Payload` shape is a stand-in — your real workflow will have its own DTO. The pattern is the same: parse, stash, hand off.
+The `Payload` shape is a placeholder; your real workflow will have its own DTO. The pattern is the same: parse the file, store the result, and hand off to the next middleware.
 
 ### ProcessMiddleware
 
-The actual work. This is where you'd post to an API, transform the data, write to a database — whatever the workflow is for. The middleware reads the payload back out of `context.Data` using `TryGetValue<T>` for the type-safe path:
+This is where the actual work happens. Here you might post to an API, transform the data, or write to a database, depending on the workflow. The middleware reads the payload back out of `context.Data` using `TryGetValue<T>` for the type-safe path:
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -202,7 +202,7 @@ Expensive or fallible work belongs here. Wrap retries, circuit breakers, or comp
 
 ### ArchiveMiddleware
 
-Terminal middleware. Whatever happened upstream — success, validation failure, parse failure, processing exception — this middleware moves the file to the appropriate folder and sets `context.Response`:
+This is the terminal middleware. Whatever happened upstream (success, validation failure, parse failure, or processing exception), this middleware moves the file to the appropriate folder and sets `context.Response`:
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -272,7 +272,7 @@ A few choices to call out:
 
 - The middleware is registered first in the chain, so its `try/catch` wraps everything downstream. Any unhandled exception turns into a `ProcessingResult(false, ...)` rather than crashing the pipeline.
 - `OperationCanceledException` is allowed to propagate. Cancellation means "shut down" — the file stays in `inbox/` so the next run picks it up.
-- A failed file gets a sidecar `.error` file with the message. That's enough for an operator to triage without digging through logs.
+- A failed file gets a sidecar `.error` file with the message. That gives an operator enough to triage without searching through logs.
 - Two constructors: the parameterless one matches the standard `Use<T>()` shape; the one that takes folder paths works with `Use<T>(processedDir, failedDir)`.
 
 ## Wiring the pipeline
@@ -386,9 +386,9 @@ internal sealed class InboxWatcher : IDisposable
 
 A few notes:
 
-- The channel is unbounded with `SingleReader = true` so the consumer side can read with no contention. Bound it if you'd rather apply backpressure to a chatty watcher.
+- The channel is unbounded with `SingleReader = true` so the consumer side can read with no contention. Bound it if you'd rather apply backpressure to a watcher that produces events quickly.
 - The watcher subscribes to `Created` *and* `Renamed`. Some upload patterns write to a temp file and rename into place; subscribing to both catches that case.
-- On startup, the watcher scans the inbox for files that landed while the process was down. Cold-start drains.
+- On startup, the watcher scans the inbox for files that arrived while the process was down, so a cold start processes them.
 
 ## Concurrency: one file at a time
 
@@ -396,7 +396,7 @@ For most file workflows, processing one file at a time is the right default.
 
 - It's predictable.
 - It serializes access to shared resources (databases, downstream APIs).
-- It makes "what's the current state" easy to reason about.
+- It makes the current state easy to reason about.
 
 The consumer loop reads from the channel and awaits each pipeline run sequentially:
 
@@ -432,7 +432,7 @@ internal static class Consumer
 
 ### Going parallel
 
-If you do need parallel processing, layer a `SemaphoreSlim` over the loop and start each pipeline run on a `Task`. Keep the bound small — file workflows usually stress the destination, not the local CPU.
+If you do need parallel processing, add a `SemaphoreSlim` over the loop and start each pipeline run on a `Task`. Keep the bound small, because file workflows usually stress the destination rather than the local CPU.
 
 ## Graceful shutdown
 
@@ -488,7 +488,7 @@ The shutdown sequence:
 5. The `await foreach` exits when the channel drains.
 6. `using` blocks dispose the handler, watcher, logger factory, and cancellation source.
 
-Files that were partway through processing when cancellation hit stay in `inbox/` — `ArchiveMiddleware` lets `OperationCanceledException` propagate, so no move happens. The next run picks them up.
+Files that were partway through processing when cancellation occurred stay in `inbox/`. `ArchiveMiddleware` lets `OperationCanceledException` propagate, so no move happens, and the next run processes them.
 
 ## Testing
 
@@ -524,13 +524,13 @@ public sealed class PipelineTests
 }
 ```
 
-The watcher is a thin shell over a channel. Integration-test it against a real temp folder and assert that events make it onto the reader. Full guidance on testing patterns lives in [Testing](Testing) — strategy, fixtures, and helpers.
+The watcher is a thin wrapper over a channel. Integration-test it against a real temp folder and assert that events arrive on the reader. Full guidance on testing patterns lives in [Testing](Testing) — strategy, fixtures, and helpers.
 
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.*
-- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
+- `MSL.Plumber.Pipeline` 5.*
+- `MSL.Plumber.Pipeline.Testing` 5.* (test project)
 - `Microsoft.Extensions.Logging.Console` 10.x
 
 ## See also

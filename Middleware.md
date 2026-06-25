@@ -2,9 +2,9 @@
 
 A middleware is a unit of work in the pipeline. It receives the [`RequestContext<TRequest, TResponse>`](Request-Lifecycle) — the per-call package carrying the request, response slot, scoped services, and cancellation token — does something with it, and either calls `next(context)` to continue the chain or returns without calling `next` to short-circuit the rest of the pipeline.
 
-The execution model — onion shape, `next` delegate, per-request DI scope — is covered in [Concepts](Concepts).
+The execution model — the onion model, the `next` delegate, and the per-request dependency injection (DI) scope — is covered in [Concepts](Concepts).
 
-Middleware comes in two flavors:
+Middleware comes in two forms:
 
 - A **delegate** registered inline — best for one-off transformations with no dependencies.
 - A **class** registered by type — best when you need DI, want to test the middleware in isolation, or expect to share it across pipelines.
@@ -52,7 +52,7 @@ handler.Use(async (context, next) =>
 
 The first overload — `next => context => ...` — exposes the lower-level shape and is occasionally useful when you want to capture state outside the per-call closure or when you're composing middleware programmatically.
 
-Delegate middleware is the right choice for adapters and one-off transformations: a quick header rewrite, a logging line, a stopwatch wrapper around the rest of the pipeline. Reach for class middleware as soon as the work has dependencies or is worth testing separately.
+Delegate middleware is the right choice for adapters and one-off transformations: a quick header rewrite, a logging line, a stopwatch wrapper around the rest of the pipeline. Use class middleware as soon as the work has dependencies or is worth testing separately.
 
 ## Class middleware — convention
 
@@ -136,7 +136,7 @@ internal sealed class LoggingMiddleware(
 
 **Use method injection on `InvokeAsync` for scoped or transient services.** The constructor-resolved instance is captured once at registration time and shared across all requests. A `DbContext` (scoped), an `HttpClient` resolved through `IHttpClientFactory.CreateClient(...)` (transient), or any other request-scoped dependency captured in the constructor will give every request the *same* instance — leading to stale data, thread-safety violations, or `ObjectDisposedException` from a dependency disposed at the end of an unrelated request.
 
-The rule of thumb: if you're not sure whether the dependency is registered as a singleton, declare it on `InvokeAsync`. Method injection is always safe; constructor injection is only safe when the dependency is genuinely shared.
+As a general rule, if you're not sure whether the dependency is registered as a singleton, declare it on `InvokeAsync`. Method injection is always safe; constructor injection is only safe when the dependency is genuinely shared.
 
 ## Generic middleware
 
@@ -146,7 +146,7 @@ Middleware classes can be generic. Closed-generic registration is just spelling 
 handler.Use<ErrorBoundary<MyRequest, MyResponse>>();
 ```
 
-Generic middleware is the right shape for cross-cutting infrastructure that isn't tied to a specific `(TRequest, TResponse)` pair — error boundaries, retry wrappers, generic logging, generic metrics. The class declares its own type parameters and Plumber treats the closed-over type the same as any other class.
+Generic middleware is suited for cross-cutting infrastructure that isn't tied to a specific `(TRequest, TResponse)` pair — error boundaries, retry wrappers, generic logging, generic metrics. The class declares its own type parameters and Plumber treats the closed-over type the same as any other class.
 
 ```csharp
 internal sealed class ErrorBoundary<TReq, TRes>(
@@ -234,7 +234,7 @@ The same caveat as plain constructor injection applies: any DI-resolved paramete
 
 ### Lazy composition
 
-The pipeline itself is built **lazily** — composition happens on the first `InvokeAsync` call, not at `Build()` time. That's when the registered components are wrapped together right-to-left into a single delegate, and that's when the order freezes. After that point, calling `Use` throws:
+The pipeline itself is built **lazily** — composition happens on the first `InvokeAsync` call, not at `Build()` time. That's when the registered components are wrapped together right-to-left into a single delegate, and that's when the order becomes fixed. After that point, calling `Use` throws:
 
 ```csharp
 // pseudocode — illustrates the failure mode
@@ -244,7 +244,7 @@ await handler.InvokeAsync(request);   // pipeline built, order frozen
 handler.Use<Late>();                  // throws InvalidOperationException
 ```
 
-Configure all your middleware before the first invocation. The `Configure` method in the [`CreateBuilder`/`Configure` pattern](Building-A-Pipeline#the-createbuilderconfigure-pattern) — a convention that puts builder setup and `Use` calls in two named methods — gives you a single place to add every `Use` call, called once before any traffic flows through the handler.
+Configure all your middleware before the first invocation. The `Configure` method in the [`CreateBuilder`/`Configure` pattern](Building-A-Pipeline#the-createbuilderconfigure-pattern) — a convention that puts builder setup and `Use` calls in two named methods — gives you a single place to add every `Use` call, called once before the handler processes any requests.
 
 The lazy-build also means that `Use` works on host-mode handlers built via `RequestHandler.Create(serviceProvider)` — see [Advanced](Advanced) for the host-integration entry point. The same ordering rules apply.
 
@@ -259,7 +259,7 @@ public sealed record MiddlewareDescriptor(Type? MiddlewareType, string DisplayNa
 - Class registrations (`Use<T>()`) carry the middleware type in `MiddlewareType`; `DisplayName` is the type name.
 - Delegate registrations have a `null` `MiddlewareType`; `DisplayName` is the method name for method groups and `MiddlewareDescriptor.DelegateDisplayName` (`"<delegate>"`) for lambdas.
 
-The descriptors are metadata: the component delegates and the compiled pipeline stay private. The list remains readable after the pipeline freezes on first `InvokeAsync`. Its main consumer is tests — [Testing](Testing#pipeline-composition) shows the assertion pattern.
+The descriptors are metadata: the component delegates and the compiled pipeline stay private. The list remains readable after the pipeline order becomes fixed on first `InvokeAsync`. Its main consumer is tests — [Testing](Testing#pipeline-composition) shows the assertion pattern.
 
 ## See also
 

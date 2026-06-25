@@ -2,9 +2,9 @@
 
 A `git`-style CLI called `mytool` with three subcommands — `sync`, `export`, and `cleanup` — each driven by its own Plumber pipeline. Three pipelines share one service container, one configuration root, one logger, and one cancellation flow.
 
-The point of the recipe is to show *why* dependency injection earns its keep when a CLI grows past one command. Every subcommand picks up the same scoped `DbContext` per invocation, the same logger with the command name on the scope, the same Ctrl-C cancellation through every middleware. None of it is threaded by hand.
+This recipe shows why dependency injection becomes valuable when a CLI grows past one command. Every subcommand uses the same scoped `DbContext` per invocation, the same logger with the command name on the scope, and the same Ctrl-C cancellation through every middleware. You do not wire any of it by hand.
 
-Real CLIs hit this shape early. `git` has dozens of subcommands. `dotnet` has more. `kubectl` has so many the help text scrolls. Each subcommand does its own thing, but they all reach for the same handful of services.
+Real CLIs reach this shape early. `git` has dozens of subcommands, `dotnet` has more, and `kubectl` has so many that the help text is long. Each subcommand does different work, but they all use the same small set of services.
 
 ## What we're building
 
@@ -19,11 +19,11 @@ Three subcommands, three pipelines, one shared service container.
 - Configuration loads once.
 - The HTTP client lifetime is owned by `IHttpClientFactory`.
 - Each invocation gets its own DI scope, so each invocation gets a fresh `DbContext`.
-- Ctrl-C cancels whatever's in flight, and the cancellation token reaches every middleware.
+- Ctrl-C cancels the work in progress, and the cancellation token reaches every middleware.
 
 ## Project setup
 
-Spin up a console project and add the packages:
+Create a console project and add the packages:
 
 ```bash
 dotnet new console -n MyTool
@@ -51,7 +51,7 @@ You'll also want an `appsettings.json` for connection strings and the API base U
 }
 ```
 
-Mark it `Copy if newer` so it lands in the bin directory:
+Mark it `Copy if newer` so it is copied to the bin directory:
 
 ```xml
 <ItemGroup>
@@ -63,7 +63,7 @@ Mark it `Copy if newer` so it lands in the bin directory:
 
 ## The shared shape
 
-Each subcommand has a different request type. Keeping them separate lets each command name describe what it carries. `Unit` stands in for "no meaningful response" — these commands run for their side effects:
+Each subcommand has a different request type. Keeping them separate lets each command name describe what it carries. `Unit` represents "no meaningful response", because these commands run for their side effects:
 
 ```csharp
 namespace MyTool;
@@ -73,7 +73,7 @@ internal record ExportRequest(string OutputPath);
 internal record CleanupRequest(int? OverrideDays);
 ```
 
-The model and `DbContext` are mundane:
+The model and `DbContext` are straightforward:
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -119,7 +119,7 @@ internal record RecordDto(string Id, string Payload);
 
 ## Pipelines: one shared builder, three configurations
 
-The centerpiece. `Pipelines` builds one shared `RequestHandlerBuilder` recipe per command. Shared parts — configuration sources, logging, `DbContext`, typed HTTP client — live in a helper that every builder calls. The pipeline-specific middleware list goes in each command's `Configure` method.
+This is the central piece. `Pipelines` builds one shared `RequestHandlerBuilder` recipe per command. Shared parts (configuration sources, logging, `DbContext`, and the typed HTTP client) live in a helper that every builder calls. The pipeline-specific middleware list goes in each command's `Configure` method.
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -223,7 +223,7 @@ A few things worth pointing out:
 
 ## Middleware
 
-Three command-specific middleware plus one shared logging wrapper. Logging is generic so it works for all three pipelines without copy/paste:
+Three command-specific middleware plus one shared logging wrapper. Logging is generic so it works for all three pipelines without duplication:
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -396,7 +396,7 @@ Four payoffs across the three pipelines:
 - **Cancellation flows uniformly.** Ctrl-C reaches every middleware, EF call, and HTTP request.
 - **Structured logging with the command name on the scope.** One generic middleware serves all three pipelines.
 
-Each is unpacked below.
+Each one is explained below.
 
 ### Fresh `DbContext` per invocation, automatically
 
@@ -406,9 +406,9 @@ Run the sync command twice in the same process and each call sees a clean `DbCon
 
 ### HTTP client lifetime managed by the framework
 
-`AddHttpClient<ApiClient>` registers `ApiClient` as transient and hands the underlying `HttpMessageHandler` pool to `IHttpClientFactory`. The handler gets recycled on a schedule. The pooled connections get reused across invocations. The DNS-pinning bug that bites every hand-rolled `HttpClient` is solved.
+`AddHttpClient<ApiClient>` registers `ApiClient` as transient and hands the underlying `HttpMessageHandler` pool to `IHttpClientFactory`. The handler is recycled on a schedule, and the pooled connections are reused across invocations. This avoids the DNS-pinning problem that affects a manually created `HttpClient`.
 
-You picked it up by writing one line.
+You get this from a single line of code.
 
 ### Configuration loaded once and shared
 
@@ -426,11 +426,11 @@ Ctrl-C trips the `CancellationTokenSource` in `Program.Main`, which gets passed 
 
 ### The point
 
-Every one of those would be possible without DI. Each would also be a place to forget something. The pipeline shape gives you somewhere to register the wiring once and forget about it — and DI gives you a way to share that wiring across pipelines that would otherwise have nothing in common.
+Each of those is possible without dependency injection, but each is also something you could forget to wire up. The pipeline shape gives you one place to register the wiring, and dependency injection lets you share that wiring across pipelines that otherwise have nothing in common.
 
 ## The entry point
 
-The dispatch is plain. Parse `args[0]`, hand off to the right pipeline, return its exit code. Ctrl-C cancels via a `CancellationTokenSource`:
+The dispatch is straightforward. It parses `args[0]`, calls the matching pipeline, and returns its exit code. Ctrl-C cancels through a `CancellationTokenSource`:
 
 ```csharp
 using MyTool;
@@ -483,7 +483,7 @@ static int UnknownCommand(string command)
 }
 ```
 
-`System.CommandLine` would give you proper option parsing, help generation, and tab completion. It's also a learning curve. For a recipe of this size, a `switch` on `args[1]` plus a couple of `Array.IndexOf` calls reads cleaner. Reach for `System.CommandLine` when the flag count starts to climb.
+`System.CommandLine` gives you full option parsing, help generation, and tab completion, but it also takes time to learn. For a recipe of this size, a `switch` on `args[1]` plus a couple of `Array.IndexOf` calls is easier to read. Use `System.CommandLine` when the number of flags grows.
 
 ## One pipeline per command vs one shared pipeline
 
@@ -507,9 +507,9 @@ handler.Use(async (context, next) =>
 });
 ```
 
-This works. It also forces every middleware to either care about every command or guard with type checks. The pipeline becomes a router and the middleware become subroutines, which is a pattern MediatR fits better than Plumber.
+This works, but it forces every middleware to either handle every command or guard with type checks. The pipeline becomes a router and the middleware become subroutines, which is a pattern that MediatR fits better than Plumber.
 
-Plumber's strength is composing the steps that handle *one* request shape. When you have three request shapes, three pipelines is usually the cleaner read. The shared builder helper keeps the duplication down to "which middleware do you want."
+Plumber's strength is composing the steps that handle *one* request shape. When you have three request shapes, three pipelines is usually easier to read. The shared builder helper reduces the duplication to the choice of which middleware each pipeline uses.
 
 ## Testing
 
@@ -560,8 +560,8 @@ Expose `SharedBuilder<TRequest>` as `internal` if your test project has `Interna
 ## Tested against
 
 - .NET 10
-- `MSL.Plumber.Pipeline` 3.*
-- `MSL.Plumber.Pipeline.Testing` 3.* (test project)
+- `MSL.Plumber.Pipeline` 5.*
+- `MSL.Plumber.Pipeline.Testing` 5.* (test project)
 - `Microsoft.EntityFrameworkCore.Sqlite` 10.x
 - `Microsoft.Extensions.Http` 10.x
 - `Microsoft.Extensions.Logging.Console` 10.x

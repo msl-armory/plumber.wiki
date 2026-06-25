@@ -6,11 +6,11 @@ Short answers to the questions that come up most often.
 
 ### How does Plumber compare to ASP.NET Core middleware?
 
-Same shape, different host.
+Plumber uses the same shape but a different host.
 
-`RequestContext<TRequest, TResponse>` is the typed analogue of `HttpContext`. The `Use` overloads, the onion execution model, and the per-request DI scope all behave the same way.
+`RequestContext<TRequest, TResponse>` is the typed analogue of `HttpContext`. The `Use` overloads, the onion execution model, and the per-request dependency injection scope all behave the same way.
 
-The mental model transfers wholesale — the typed `(TRequest, TResponse)` pair is the only real difference.
+The mental model transfers completely; the typed `(TRequest, TResponse)` pair is the only real difference.
 
 ### Can I use Plumber alongside ASP.NET Core?
 
@@ -24,7 +24,7 @@ MediatR is a command bus: many handlers, routed by request type, dispatched by t
 
 Plumber is a pipeline: one chain per `(TRequest, TResponse)` pair, traversed in registration order, with each step able to short-circuit.
 
-Use MediatR when the dispatcher is the point. Use Plumber when the pipeline is the point — a Lambda function, a queue consumer, a CLI command. See [Concepts](Concepts) for the long-form comparison.
+Use MediatR when you need the dispatcher. Use Plumber when you need the pipeline — a Lambda function, a queue consumer, a CLI command. See [Concepts](Concepts) for the long-form comparison.
 
 ### Do I need DI to use Plumber?
 
@@ -42,7 +42,7 @@ handler.Use((context, next) =>
 });
 ```
 
-DI lights up when you have services to share — call `ConfigureServices` on the builder, then resolve via constructor or method injection on a class middleware.
+Dependency injection becomes useful when you have services to share — call `ConfigureServices` on the builder, then resolve via constructor or method injection on a class middleware.
 
 ## Authoring middleware
 
@@ -53,7 +53,7 @@ Heuristic:
 - **Delegate** for one-off transformations that have no dependencies — a small lambda passed to `handler.Use((context, next) => ...)`.
 - **Class** for anything with dependencies, anything you want to test in isolation, or anything that needs method-injected scoped services.
 
-Class middleware also gives you a stable place to hang structured logging and a unit-test target. Delegates are best when the body is small enough to read at the registration site. See [Middleware](Middleware) for the full convention.
+Class middleware also gives you a stable place for structured logging and a unit-test target. Delegates are best when the body is small enough to read at the registration site. See [Middleware](Middleware) for the full convention.
 
 ### What should I check if a class middleware isn't running?
 
@@ -96,7 +96,7 @@ await handler.InvokeAsync(batch);
 
 ### How do I cancel a long-running middleware?
 
-Cooperative cancellation. Inside the middleware, check `context.CancellationToken` periodically — `context.ThrowIfCanceled()` is the one-line shorthand.
+Use cooperative cancellation. Inside the middleware, check `context.CancellationToken` periodically — `context.ThrowIfCanceled()` is the one-line shorthand.
 
 If a step does long-running work that already accepts a `CancellationToken` (HTTP calls, database queries, file IO), pass `context.CancellationToken` directly so the underlying operation observes the same signal:
 

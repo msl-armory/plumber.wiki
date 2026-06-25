@@ -1,6 +1,6 @@
 # Diagnostics
 
-`MSL.Plumber.Diagnostics` adds two middleware that instrument a request as it flows through the pipeline — a tracing span and a set of metrics, emitted through the BCL `ActivitySource` and `Meter` primitives. It carries no OpenTelemetry SDK dependency: the middleware records to `System.Diagnostics`, and you bring the OpenTelemetry SDK to collect and export.
+`MSL.Plumber.Diagnostics` adds two middleware that instrument a request as it flows through the pipeline — a tracing span and a set of metrics, emitted through the BCL `ActivitySource` and `Meter` primitives. It carries no OpenTelemetry SDK dependency: the middleware records to `System.Diagnostics`, and you add the OpenTelemetry SDK to collect and export the data.
 
 This page covers wiring it up and what it emits. The full options surface lives on [Diagnostics options](Diagnostics-Options).
 
@@ -14,7 +14,7 @@ The package targets .NET 10 and references the core `MSL.Plumber.Pipeline` packa
 
 ## Wiring it up
 
-Registration splits across the builder and the handler, the same shape as the [Serilog extension](Serilog-Extensions): `AddPlumberDiagnostics` registers the options the middleware resolve, and the `Use*` methods add the middleware to the pipeline.
+Registration splits across the builder and the handler, the same way as the [Serilog extension](Serilog-Extensions): `AddPlumberDiagnostics` registers the options the middleware resolve, and the `Use*` methods add the middleware to the pipeline.
 
 ```csharp
 using Plumber;
@@ -62,7 +62,7 @@ using var meterProvider = Sdk.CreateMeterProviderBuilder()
     .Build();
 ```
 
-In a hosted app, `AddSource(PlumberDiagnostics.ActivitySourceName)` and `AddMeter(PlumberDiagnostics.MeterName)` on the host's `AddOpenTelemetry().WithTracing(...)`/`.WithMetrics(...)` do the same. Swap the console exporter for OTLP or any other to ship the data on.
+In a hosted app, `AddSource(PlumberDiagnostics.ActivitySourceName)` and `AddMeter(PlumberDiagnostics.MeterName)` on the host's `AddOpenTelemetry().WithTracing(...)`/`.WithMetrics(...)` do the same. Replace the console exporter with OTLP or another exporter to send the data elsewhere.
 
 ## Where it sits in the pipeline
 
@@ -76,7 +76,7 @@ The tracing middleware starts one `Activity` per request, named by `OperationNam
 - Status `Ok` on success; `Error` with the exception recorded as a span event on failure, controlled by `RecordException`.
 - A failure rethrows unless you set `ThrowOnException` to `false`.
 
-When no listener samples the source, `StartActivity` returns null and the middleware falls straight through — zero overhead when tracing is off.
+When no listener samples the source, `StartActivity` returns null and the middleware passes the request through without doing work — no overhead when tracing is off.
 
 The metrics middleware records three instruments, each tagged with `request.type`:
 

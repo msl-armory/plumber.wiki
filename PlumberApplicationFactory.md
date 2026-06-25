@@ -37,7 +37,7 @@ using var factory = new PlumberApplicationFactory<string, TextReport>(
     Pipeline.Configure);
 ```
 
-The `where TRequest : notnull` constraint mirrors the rest of Plumber's API: value-type requests work, nullable references are off the table.
+The `where TRequest : notnull` constraint mirrors the rest of Plumber's API: value-type requests work, nullable references aren't allowed.
 
 ## Customization hooks
 
@@ -45,7 +45,7 @@ All customization hooks return the factory for chaining. All of them queue an ac
 
 ### `WithBuilder(Action<RequestHandlerBuilder<TReq, TRes>>)`
 
-Hands you the raw builder for anything the other hooks omit — `AddDefaultConfigurationSources()`, chaining several `Configure*` calls together, or any builder method that has no dedicated wrapper. The other hooks are sugar over this one.
+Hands you the raw builder for anything the other hooks omit — `AddDefaultConfigurationSources()`, chaining several `Configure*` calls together, or any builder method that has no dedicated wrapper. The other hooks are convenience wrappers over this one.
 
 ```csharp
 using var factory = new PlumberApplicationFactory<string, TextReport>(
@@ -153,7 +153,7 @@ The first call to `CreateHandler()` does the real work:
 4. Calls `configurePipeline(handler)` to attach the middleware chain.
 5. Caches the resulting handler.
 
-Subsequent calls return the same cached instance. The factory is its own little singleton container.
+Subsequent calls return the same cached instance. The factory caches a single handler instance for its lifetime.
 
 ### Freeze-after-create
 
@@ -185,7 +185,7 @@ public Task<TResponse?> InvokeAsync(
     CancellationToken cancellationToken = default);
 ```
 
-Thin wrapper over `CreateHandler().InvokeAsync(request, cancellationToken)`. The vast majority of tests fire one request and assert on the response, so this is the path of least resistance:
+Thin wrapper over `CreateHandler().InvokeAsync(request, cancellationToken)`. The vast majority of tests fire one request and assert on the response, so this is the simplest path:
 
 ```csharp
 var report = await factory.InvokeAsync("Hello, World!");

@@ -14,7 +14,7 @@ Three paths, covered on [Serilog Extensions](Serilog-Extensions#configuring): th
 
 `LogEventLevel` — default `Information`.
 
-The level a successful request logs at. A failed request always logs at `Error` regardless of this setting, so `LogLevel` controls only the happy path.
+The level a successful request logs at. A failed request always logs at `Error` regardless of this setting, so `LogLevel` controls only the successful case.
 
 ### MessageTemplate
 
@@ -38,7 +38,7 @@ options.GetMessageTemplateProperties = context =>
 ];
 ```
 
-`MessageTemplate` and `GetMessageTemplateProperties` are a matched pair — change one and change the other to keep the tokens and properties aligned. A literal `{RequestId}` in the rendered output means the two drifted apart.
+`MessageTemplate` and `GetMessageTemplateProperties` are a matched pair — change one and change the other to keep the tokens and properties aligned. A literal `{RequestId}` in the rendered output means the two no longer match.
 
 ### EnrichDiagnosticContext
 

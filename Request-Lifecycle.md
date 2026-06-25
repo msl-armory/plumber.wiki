@@ -60,7 +60,7 @@ handler.Use((context, next) =>
 
 ### Naming the keys
 
-For pipelines that share more than one or two keys, lift the magic strings into a static class — typo-proof and grep-friendly:
+For pipelines that share more than one or two keys, move the magic strings into a static class, which avoids typos and is easy to search for:
 
 ```csharp
 internal static class DataKeys
@@ -77,7 +77,7 @@ context.Data[DataKeys.Normalized] = context.Request.ToLowerInvariant();
 
 ## Short-circuiting
 
-Skip calling `next` and the rest of the pipeline doesn't run. This is the canonical pattern for validation, caching, and authorization — set `context.Response` directly and return:
+Skip calling `next` and the rest of the pipeline doesn't run. This is the standard pattern for validation, caching, and authorization — set `context.Response` directly and return:
 
 ```csharp
 internal sealed class ValidationMiddleware(RequestMiddleware<string, TextReport> next)
@@ -132,7 +132,7 @@ Some pipelines exist purely to do work — event handlers, queue consumers, noti
 public readonly record struct Unit;
 ```
 
-Zero-sized record struct, exactly one value. Use it as `TResponse` when the work is fire-and-forget:
+It is a zero-sized record struct with exactly one value. Use it as `TResponse` when the work is fire-and-forget:
 
 ```csharp
 using var handler = RequestHandlerBuilder

@@ -1,8 +1,8 @@
 # Advanced
 
-Three techniques you reach for once the basics aren't enough:
+Three techniques you can use once you need more than the basics:
 
-- Hosting Plumber inside a DI container someone else owns.
+- Hosting Plumber inside a dependency injection (DI) container someone else owns.
 - Building a single recipe into multiple independent handlers.
 - Replacing the `TimeProvider` so tests can control the clock.
 
@@ -10,7 +10,7 @@ There's also a short note on the dispatch model — useful background for high-t
 
 ## Hosting inside an existing DI container
 
-The standalone `RequestHandlerBuilder.Create<TReq, TRes>()` path builds a handler that owns its own `IServiceProvider`. That's the right shape for a Lambda function or a CLI tool whose entire reason for existing is to run a Plumber pipeline.
+The standalone `RequestHandlerBuilder.Create<TReq, TRes>()` path builds a handler that owns its own `IServiceProvider`. That's the right approach for a Lambda function or a CLI tool whose only purpose is to run a Plumber pipeline.
 
 When the pipeline is one piece of a larger application — an ASP.NET Core minimal API, a console app built around `IHostBuilder`, a worker service — there's already a DI root. Building a second one inside Plumber means duplicate registrations, duplicate `IConfiguration`, two of every singleton. The host-mode factory shares the existing one instead:
 
@@ -54,7 +54,7 @@ If the supplied provider has a `TimeProvider` registered, Plumber uses it for `R
 That means:
 
 - A host that already registers `FakeTimeProvider` for tests will see Plumber pick it up automatically.
-- A host with no `TimeProvider` registration gets the system clock — which is what production wants.
+- A host with no `TimeProvider` registration gets the system clock, which is the right choice for production.
 
 ### Custom timeout
 
@@ -81,7 +81,7 @@ The flagship example is the [ASP.NET Core host integration recipe](Recipe-Aspnet
 
 ## Multiple `Build()` calls
 
-A `RequestHandlerBuilder<TReq, TRes>` is a recipe, not a singleton. Each call to `Build()` produces an independent handler with its own service provider, its own configuration root, its own everything. Same recipe, different runtime instances.
+A `RequestHandlerBuilder<TReq, TRes>` is a reusable recipe, not a singleton. Each call to `Build()` produces an independent handler with its own service provider, its own configuration root, and its own separate state. The recipe is the same, but each call produces a different runtime instance.
 
 ```csharp
 var builder = Pipeline.CreateBuilder(args);
@@ -112,7 +112,7 @@ public async Task FirstScenarioAsync()
 }
 ```
 
-In practice, [PlumberApplicationFactory](PlumberApplicationFactory) handles fresh-per-test handlers and the `WithServices` swap for you. Direct `Build()` is the right tool when the factory is overkill.
+In practice, [PlumberApplicationFactory](PlumberApplicationFactory) handles fresh-per-test handlers and the `WithServices` swap for you. Direct `Build()` is the right tool when the factory is more than you need.
 
 ### Varying timeout per build
 
@@ -132,7 +132,7 @@ Both handlers run the same middleware against the same configuration; only the t
 
 ## Custom `TimeProvider` for tests
 
-Plumber resolves `TimeProvider` from the service collection at `Build()` time. The default registration is `TimeProvider.System`, which is what production wants. For tests, you usually want something else:
+Plumber resolves `TimeProvider` from the service collection at `Build()` time. The default registration is `TimeProvider.System`, which is the right choice for production. For tests, you usually want something else:
 
 - **Deterministic `RequestContext.Elapsed`** — no flaky "took less than 50ms" assertions.
 - **Deterministic timeout firing** — the timeout source is constructed from the registered `TimeProvider`, so a fake time provider lets the test advance the clock past the timeout deliberately.
@@ -212,13 +212,13 @@ When you register a class middleware with `handler.Use<TMiddleware>()`, Plumber 
 1. Takes the `RequestContext` as input.
 2. Resolves any extra `InvokeAsync` parameters from `context.Services` (the per-request scope) via `GetRequiredService`.
 3. Invokes the middleware.
-4. Coalesces a null-returning `Task` into an explicit `InvalidOperationException` so silent bugs surface loudly.
+4. Coalesces a null-returning `Task` into an explicit `InvalidOperationException` so these bugs are reported instead of failing silently.
 
 That delegate is built once per `Use<TMiddleware>()` registration via `Expression.Lambda(...).Compile()` and cached on the registration. Every invocation thereafter calls the compiled delegate directly — no `MethodInfo.Invoke`, no per-call reflection allocation, no per-call parameter array.
 
 The practical implication: middleware dispatch cost is roughly the cost of a virtual call plus one `GetRequiredService` per declared parameter. For high-throughput pipelines (Lambda functions billed by milliseconds, queue consumers processing thousands of messages per second), that's the cost worth paying attention to — and it's already paid for once at registration time, not per request.
 
-Opting in takes nothing extra on your part. The compilation happens automatically when you call `Use<TMiddleware>()`.
+You do not need to do anything extra to opt in. The compilation happens automatically when you call `Use<TMiddleware>()`.
 
 ## See also
 

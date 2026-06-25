@@ -1,6 +1,6 @@
 # Background Service Worker
 
-A long-running worker that consumes from a queue (or fires on a timer) and dispatches each unit of work through a Plumber pipeline. The worker lives inside a Generic Host — `Host.CreateApplicationBuilder` — and resolves the handler from the host's DI as a singleton, then invokes it once per item inside `BackgroundService.ExecuteAsync`.
+A long-running worker consumes from a queue (or fires on a timer) and dispatches each unit of work through a Plumber pipeline. The worker runs inside a Generic Host (`Host.CreateApplicationBuilder`), resolves the handler from the host's dependency injection as a singleton, and then invokes it once per item inside `BackgroundService.ExecuteAsync`.
 
 The host-mode DI pattern is the same one [Recipe-Aspnet-Host-Integration](Recipe-Aspnet-Host-Integration) sets up: register the handler as a singleton via `RequestHandler.Create<TReq, TRes>(sp)`, and each `InvokeAsync` call gets its own scope from the host's `IServiceScopeFactory`. This recipe shows the worker shape end-to-end — registration, the consume loop, graceful shutdown, error handling, and how to test the pipeline independently of the worker.
 
@@ -23,7 +23,7 @@ cd Queue.Worker
 dotnet add package MSL.Plumber.Pipeline
 ```
 
-The worker template gives you a `Program.cs` using `Host.CreateApplicationBuilder` and a `Worker.cs` with a `BackgroundService`. We'll replace the worker and add a pipeline alongside it.
+The worker template gives you a `Program.cs` using `Host.CreateApplicationBuilder` and a `Worker.cs` with a `BackgroundService`. You'll replace the worker and add a pipeline alongside it.
 
 ## The request type
 
@@ -64,7 +64,7 @@ See the [Unit section of the README](https://github.com/marklauter/plumber#pipel
 
 ## Pipeline registration
 
-Same shape as the ASP.NET Core integration: a static `Configure` method that adds middleware to the host-mode-created handler, plus a singleton registration:
+This uses the same shape as the ASP.NET Core integration: a static `Configure` method that adds middleware to the host-mode-created handler, plus a singleton registration:
 
 ```csharp
 internal static class WorkerPipeline
@@ -140,7 +140,7 @@ The `stoppingToken` flows into Plumber as the cancellation token for each call. 
 
 ## Source-of-work options
 
-Two common shapes. The first is an in-memory `Channel<T>` — the right choice for tests, demos, or any case where another part of the same process produces messages. The second is a real broker; the example shows where to plug it in.
+There are two common shapes. The first is an in-memory `Channel<T>`, which is the right choice for tests, demos, or any case where another part of the same process produces messages. The second is a real broker; the example shows where to add it.
 
 ### In-memory channel
 
@@ -203,7 +203,7 @@ public sealed class BrokerMessageSource(
 }
 ```
 
-Ack/nack semantics live inside the source, not inside Plumber. The handler's job is to throw on failure; the source decides what that means for the underlying queue.
+Ack/nack semantics live inside the source, not inside Plumber. The handler throws on failure, and the source decides what that means for the underlying queue.
 
 ## Graceful shutdown
 
@@ -223,7 +223,7 @@ If your work is genuinely uninterruptible — a payment that has either committe
 
 Exceptions from the pipeline propagate out of `InvokeAsync`. The worker's outer try/catch decides what happens next.
 
-The example above logs and continues. That's the right call for a queue with retry and dead-letter semantics — the broker will redeliver after a visibility timeout, and after enough redeliveries, the message lands in the DLQ.
+The example above logs and continues. That's the right approach for a queue with retry and dead-letter semantics: the broker redelivers after a visibility timeout, and after enough redeliveries, the message moves to the DLQ.
 
 ### Retry inside the pipeline
 
@@ -267,7 +267,7 @@ Wrap with an [error boundary](https://github.com/marklauter/plumber#error-handli
 
 ## Testing
 
-The pipeline is testable independently of the worker. Both are wired by DI, so the middleware chain can be exercised directly without spinning up a real `BackgroundService`.
+The pipeline is testable independently of the worker. Both are wired by DI, so you can exercise the middleware chain directly without starting a real `BackgroundService`.
 
 For pipeline-only tests, use `WebApplicationFactory<Program>` if your host is a web app, [PlumberApplicationFactory](PlumberApplicationFactory) for standalone pipelines, or — for a worker host — build a minimal test host:
 
@@ -305,7 +305,7 @@ For the strategy overview, see [Testing](Testing). For the standalone factory pa
 
 - .NET 10
 - `Microsoft.Extensions.Hosting` 10.0.0
-- `MSL.Plumber.Pipeline` 3.*
+- `MSL.Plumber.Pipeline` 5.*
 
 ## See also
 
