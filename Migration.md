@@ -2,6 +2,61 @@
 
 Major-version migrations for Plumber, newest first. Each major version adds a section; earlier sections remain for reference.
 
+## v5.x to v6.x
+
+v6 makes the response type non-nullable and unifies the request/response generic constraints. The changes are source-breaking for code that relied on the nullable response or supplied a nullable type argument; most pipelines compile unchanged, and any that don't are caught by the compiler.
+
+### `Response` and `InvokeAsync` are non-nullable
+
+`RequestContext<TRequest, TResponse>.Response` is now `TResponse` (was `TResponse?`), and `RequestHandler.InvokeAsync` / `PlumberApplicationFactory.InvokeAsync` return `Task<TResponse>` (was `Task<TResponse?>`). `TResponse` is constrained `notnull`, mirroring `TRequest`.
+
+Callers that null-checked or null-forgave the result can drop the ceremony:
+
+```csharp
+// v5
+TResponse? response = await handler.InvokeAsync(request);
+Use(response!);                 // null-forgiving, or
+if (response is not null) { /* ... */ }
+```
+
+```csharp
+// v6 — the response type is non-nullable
+TResponse response = await handler.InvokeAsync(request);
+Use(response);
+```
+
+There is no runtime guard forcing middleware to assign `context.Response`. The contract is non-null by type; a reference-type pipeline that returns without setting `Response` yields `default` (null) typed as non-null. Keep a defensive guard at an external boundary if an unset response would be catastrophic — but the right fix is to ensure your terminal middleware always assigns `Response` (use [`Unit`](Request-Lifecycle#pipelines-with-no-response-unit) for pipelines that genuinely produce nothing).
+
+If you declared a nullable response type argument, drop the `?`:
+
+```csharp
+// v5
+RequestHandlerBuilder.Create<MyRequest, MyResponse?>();
+```
+
+```csharp
+// v6 — TResponse : notnull rejects a nullable type argument
+RequestHandlerBuilder.Create<MyRequest, MyResponse>();
+```
+
+### Diagnostics and Serilog extensions accept value-type requests
+
+The `MSL.Plumber.Diagnostics` and `MSL.Plumber.Serilog.Extensions` extension methods constrained `TRequest : class` through v5, which blocked value-type requests (e.g. `int`, a `struct` event) from compiling against tracing, metrics, or request logging — even though the core pipeline accepted them. v6 relaxes the constraint to `TRequest : notnull` (and adds `TResponse : notnull`), matching the core. No call site changes; pipelines that were already reference-type requests are unaffected, and value-type-request pipelines can now attach the diagnostics and logging middleware.
+
+```csharp
+// v6 — a value-type request pipeline can now be instrumented
+using var handler = RequestHandlerBuilder.Create<int, int>()
+    .Build()
+    .UseRequestDiagnostics()
+    .UseSerilogRequestLogging();
+```
+
+### Update the package version
+
+```bash
+dotnet add package MSL.Plumber.Pipeline
+```
+
 ## v4.x to v5.x
 
 v5 makes no breaking changes. Code that compiles against v4 compiles against v5 without modification. The public API of `MSL.Plumber.Pipeline` is unchanged, and the target framework remains .NET 10. To upgrade, update the package version:

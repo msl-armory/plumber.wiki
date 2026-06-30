@@ -1,6 +1,6 @@
 # Diagnostics options
 
-The Diagnostics middleware read two option records: `RequestTracingOptions<TRequest, TResponse>` for the span and `RequestMetricsOptions<TRequest, TResponse>` for the metrics. Both are generic over the pipeline's request and response types, with `TRequest : class`.
+The Diagnostics middleware read two option records: `RequestTracingOptions<TRequest, TResponse>` for the span and `RequestMetricsOptions<TRequest, TResponse>` for the metrics. Both are generic over the pipeline's request and response types, with `TRequest : notnull` and `TResponse : notnull`.
 
 For wiring and what the middleware emit, see [Diagnostics](Diagnostics). This page is the property reference.
 

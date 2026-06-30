@@ -24,7 +24,7 @@ This is identical in spirit to the FileWatcher recipe's situation (which declare
 
 **Severity:** strict-build adjustment, IDE0058.
 
-`RequestHandler.InvokeAsync` returns `Task<TResponse?>`. With `TResponse = Unit`, the response is meaningless (`Unit` has exactly one value), but the compiler doesn't know that. IDE0058 flags the unused return value.
+`RequestHandler.InvokeAsync` returns `Task<TResponse>`. With `TResponse = Unit`, the response is meaningless (`Unit` has exactly one value), but the compiler doesn't know that. IDE0058 flags the unused return value.
 
 **Fix in this sample:** discard explicitly with `_ = await handler.InvokeAsync(...)`. A `Task`-returning overload for `Unit`-typed pipelines would remove the need for the discard, but that is a feature request, not a wiki bug.
 

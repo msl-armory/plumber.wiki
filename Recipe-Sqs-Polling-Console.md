@@ -44,7 +44,7 @@ A representative `MyQueue.Worker.csproj`:
   <ItemGroup>
     <PackageReference Include="AWSSDK.SQS" Version="4.0.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="6.*" />
   </ItemGroup>
 </Project>
 ```

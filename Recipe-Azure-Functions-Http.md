@@ -44,7 +44,7 @@ A representative `MyApi.Functions.csproj`:
     <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.0.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.0.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Http" Version="3.3.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="6.*" />
   </ItemGroup>
   <ItemGroup>
     <None Update="host.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>

@@ -41,7 +41,7 @@ A representative `MyApi.Lambda.csproj`:
     <PackageReference Include="Amazon.Lambda.Core" Version="2.7.0" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="2.4.5" />
     <PackageReference Include="Amazon.Lambda.APIGatewayEvents" Version="2.7.2" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="6.*" />
   </ItemGroup>
 </Project>
 ```
@@ -271,7 +271,7 @@ public sealed class Function
     private static readonly RequestHandler<APIGatewayProxyRequest, APIGatewayProxyResponse> Handler =
         Pipeline.Build();
 
-    public Task<APIGatewayProxyResponse?> FunctionHandler(
+    public Task<APIGatewayProxyResponse> FunctionHandler(
         APIGatewayProxyRequest request,
         ILambdaContext context) =>
         Handler.InvokeAsync(request);
@@ -280,17 +280,7 @@ public sealed class Function
 
 The static initializer **runs on the worker thread that processed the cold-start invocation** — not on a background thread. The first request incurs the build cost. Every subsequent request on the same container reuses `Handler`.
 
-The `FunctionHandler` signature returns `Task<APIGatewayProxyResponse?>` because `InvokeAsync` returns nullable. In practice the `ErrorBoundaryMiddleware` guarantees a non-null response on every path, so the nullable type is a formality rather than a real concern.
-
-To assert non-null at the boundary instead, do it there:
-
-```csharp
-public async Task<APIGatewayProxyResponse> FunctionHandler(
-    APIGatewayProxyRequest request,
-    ILambdaContext context) =>
-    await Handler.InvokeAsync(request)
-        ?? throw new InvalidOperationException("pipeline produced no response");
-```
+The `FunctionHandler` signature returns `Task<APIGatewayProxyResponse>` — non-nullable, since `InvokeAsync` returns `Task<TResponse>` and `TResponse` is constrained `notnull`. The `ErrorBoundaryMiddleware` assigns a response on every path, so the boundary never has to null-check. (If you wrote a pipeline that could return without assigning `context.Response`, a reference-type response would come back as `default` — the fix is to guarantee the assignment in middleware, not to re-add a nullable boundary.)
 
 ## Cold-start and lifetime considerations
 
@@ -316,7 +306,7 @@ public sealed class Function
 
     public Function() => handler = Pipeline.Build();
 
-    public Task<APIGatewayProxyResponse?> FunctionHandler(
+    public Task<APIGatewayProxyResponse> FunctionHandler(
         APIGatewayProxyRequest request,
         ILambdaContext context) =>
         handler.InvokeAsync(request);
@@ -352,7 +342,7 @@ Lambda makes no promise to fire `ProcessExit` before recycling a container, but 
 The `FunctionHandler` signature can accept a `CancellationToken` linked to `ILambdaContext.RemainingTime`. Pass it through:
 
 ```csharp
-public Task<APIGatewayProxyResponse?> FunctionHandler(
+public Task<APIGatewayProxyResponse> FunctionHandler(
     APIGatewayProxyRequest request,
     ILambdaContext context)
 {

@@ -180,7 +180,7 @@ The factory throws `ObjectDisposedException` from every hook and from `CreateHan
 ## `InvokeAsync` convenience
 
 ```csharp
-public Task<TResponse?> InvokeAsync(
+public Task<TResponse> InvokeAsync(
     TRequest request,
     CancellationToken cancellationToken = default);
 ```
@@ -189,10 +189,10 @@ Thin wrapper over `CreateHandler().InvokeAsync(request, cancellationToken)`. The
 
 ```csharp
 var report = await factory.InvokeAsync("Hello, World!");
-Assert.Equal("hello, world!", report!.Normalized);
+Assert.Equal("hello, world!", report.Normalized);
 ```
 
-Returns `Task<TResponse?>` because the underlying handler returns `TResponse?` — a middleware chain that completes without anyone assigning `context.Response` produces a null response.
+Returns `Task<TResponse>`, mirroring the underlying handler. `TResponse` is constrained `notnull`, so the response type is non-nullable and tests can dereference it without a null check. Middleware is expected to assign `context.Response` before the pipeline returns; a pipeline that never sets it yields `default` for the response type (see [Request Lifecycle](Request-Lifecycle#the-requestcontext-surface)).
 
 For tests that fire many requests through the same handler, hold on to `CreateHandler()` and invoke it directly:
 
@@ -289,7 +289,7 @@ public async Task UsesInjectedTokenizerAsync()
 
     var report = await factory.InvokeAsync("anything");
 
-    Assert.Equal(3, report!.WordCount);
+    Assert.Equal(3, report.WordCount);
     Assert.Equal(["alpha", "beta", "gamma"], report.Tokens);
 }
 ```
@@ -311,7 +311,7 @@ public async Task RespectsCommaSeparatorAsync()
 
     var report = await factory.InvokeAsync("a,b,c");
 
-    Assert.Equal(3, report!.WordCount);
+    Assert.Equal(3, report.WordCount);
 }
 ```
 
@@ -340,7 +340,7 @@ public async Task ReportsControlledElapsedAsync()
     fakeTime.Advance(TimeSpan.FromMilliseconds(750));
     var report = await task;
 
-    Assert.Equal(TimeSpan.FromMilliseconds(750), report!.Elapsed);
+    Assert.Equal(TimeSpan.FromMilliseconds(750), report.Elapsed);
 }
 ```
 

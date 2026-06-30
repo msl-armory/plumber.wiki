@@ -144,12 +144,6 @@ using var meterProvider = Telemetry.CreateMeterProvider(metrics);
 using var handler = Pipeline.Build(args);
 var report = await handler.InvokeAsync(input);
 
-if (report is null)
-{
-    await Console.Error.WriteLineAsync("pipeline returned no response");
-    return 1;
-}
-
 if (report.ErrorMessage is { } error)
 {
     await Console.Error.WriteLineAsync($"error: {error}");
@@ -172,10 +166,9 @@ The exit-code contract is part of the CLI surface:
 | Exit code | Meaning |
 |---|---|
 | `0` | The pipeline produced a `TextReport` with no error message |
-| `1` | The pipeline returned `null` (no middleware assigned `context.Response`) |
 | `2` | The pipeline returned a `TextReport` whose `ErrorMessage` is set |
 
-`InvokeAsync` returns `Task<TResponse?>`. The response is nullable because nothing forces a middleware to set `context.Response`. Code `1` covers the case where the pipeline ran to completion but no middleware populated the response slot. In this app `ReportMiddleware` always sets `context.Response`, so code `1` is unreachable in practice — but the check is cheap and the program stays accurate about the nullable type.
+`InvokeAsync` returns `Task<TResponse>` — non-nullable, since `TResponse` is constrained `notnull`. `ReportMiddleware` always assigns `context.Response`, so the program reads `report` directly without a null check. (Earlier versions returned `Task<TResponse?>` and this sample carried an exit-code `1` for an unset response; that case is gone now that the response type is non-nullable.)
 
 The `using var handler = Pipeline.Build(args);` line matters. `RequestHandler<TReq, TRes>` is `IDisposable` and owns the service provider `Build()` constructed. Letting the handler go out of scope without disposing it leaks the provider, the `IConfiguration` root, and any `IDisposable` services.
 

@@ -36,7 +36,7 @@ A representative `MyQueue.Lambda.csproj`:
     <PackageReference Include="Amazon.Lambda.Core" Version="2.7.0" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="2.4.5" />
     <PackageReference Include="Amazon.Lambda.SQSEvents" Version="2.3.0" />
-    <PackageReference Include="MSL.Plumber.Pipeline" Version="5.*" />
+    <PackageReference Include="MSL.Plumber.Pipeline" Version="6.*" />
   </ItemGroup>
 </Project>
 ```

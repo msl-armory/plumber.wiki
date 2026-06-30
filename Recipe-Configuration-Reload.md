@@ -97,7 +97,7 @@ internal sealed class ReloadableHandler(Func<RequestHandler<string, string>> bui
 {
     private RequestHandler<string, string> current = build();
 
-    public Task<string?> InvokeAsync(string request, CancellationToken cancellationToken) =>
+    public Task<string> InvokeAsync(string request, CancellationToken cancellationToken) =>
         Volatile.Read(ref current).InvokeAsync(request, cancellationToken);
 
     // Build a fresh handler (re-reads config) and swap it in. Call this at a quiescent point —

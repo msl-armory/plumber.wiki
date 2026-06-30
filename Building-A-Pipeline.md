@@ -33,7 +33,7 @@ using Plumber;
 var builder = RequestHandlerBuilder.Create<MyRequest, MyResponse>(args);
 ```
 
-`TRequest` is constrained `where TRequest : notnull`, not `where TRequest : class` — value-type requests work without extra steps. `TResponse` has no constraint; use [`Unit`](Request-Lifecycle#pipelines-with-no-response-unit) when there's no meaningful response to produce. `Unit` is a zero-sized record struct used as the response type for fire-and-forget pipelines.
+Both `TRequest` and `TResponse` are constrained `where … : notnull`, not `where … : class` — value-type requests and responses work without extra steps, and neither may be a nullable type argument. Use [`Unit`](Request-Lifecycle#pipelines-with-no-response-unit) when there's no meaningful response to produce. `Unit` is a zero-sized record struct used as the response type for fire-and-forget pipelines.
 
 ## Configuration sources
 

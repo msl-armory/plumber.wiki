@@ -11,7 +11,7 @@ The full type is a sealed class with a primary constructor — every member belo
 | Member | Type | Description |
 |---|---|---|
 | `Request` | `TRequest` | The request value passed to `InvokeAsync`. Read-only. |
-| `Response` | `TResponse?` | The response slot. Middleware sets this; the handler returns it from `InvokeAsync`. Defaults to `default(TResponse)` until written. |
+| `Response` | `TResponse` | The response slot. Middleware sets this; the handler returns it from `InvokeAsync`. `TResponse` is constrained `notnull`, so the slot is non-nullable; it holds `default` until written (`default(Unit)` for `Unit` pipelines, `null` for an unset reference-type response). |
 | `Id` | `Ulid` | Unique identifier for the request, generated when the context is constructed. Use it as a correlation key in log lines. |
 | `Timestamp` | `DateTime` | Wall-clock UTC time captured at construction (from the registered `TimeProvider`). Useful for log correlation; read it to render a human timestamp. |
 | `Elapsed` | `TimeSpan` | Time since the context was constructed, measured against the **monotonic** clock exposed by `TimeProvider.GetElapsedTime`. Safe for performance measurements — wall-clock adjustments leave it unaffected. |

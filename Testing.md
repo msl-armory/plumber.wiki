@@ -90,7 +90,7 @@ public async Task StubbedTokenizerControlsWordCountAsync()
 
     var report = await factory.InvokeAsync("anything");
 
-    Assert.Equal(3, report!.WordCount);
+    Assert.Equal(3, report.WordCount);
 }
 ```
 
@@ -264,7 +264,7 @@ var task = factory.InvokeAsync("Hello");
 fakeTime.Advance(TimeSpan.FromMilliseconds(500));
 var report = await task;
 
-Assert.Equal(TimeSpan.FromMilliseconds(500), report!.Elapsed);
+Assert.Equal(TimeSpan.FromMilliseconds(500), report.Elapsed);
 ```
 
 For testing handler timeouts, build a handler with a finite timeout (either through the factory or directly) and advance the fake clock past it. Plumber's timeout source is constructed from the registered `TimeProvider`, so advancing the fake clock fires the timeout deterministically. Full mechanics live in [Advanced](Advanced).

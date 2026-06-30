@@ -181,7 +181,7 @@ Two things worth pointing out.
 
 The `CancellationToken` parameter is the one ASP.NET Core gives you — the request-aborted token. Pass it to `InvokeAsync` and Plumber passes it through every middleware. When the client disconnects, the pipeline cancels.
 
-`InvokeAsync` returns `Task<TResponse?>`. The response is null when no middleware assigned `context.Response`. In a webhook-style pipeline the dispatcher should always set a response, so a null return signals a bug. Logging or returning a 500 is reasonable.
+`InvokeAsync` returns `Task<TResponse>` — non-nullable, since `TResponse` is constrained `notnull`. The dispatcher in a webhook-style pipeline is expected to assign `context.Response` on every path. If a reference-type pipeline returns without setting it, the response is `default` (null for a reference type); guard the dispatch path so an unset response can't masquerade as a real one.
 
 For controllers, the shape is the same:
 
@@ -322,7 +322,7 @@ public sealed class ProcessingPipelineTests : IClassFixture<WebApplicationFactor
             new ProcessRequest("acme", JsonDocument.Parse("{}").RootElement));
 
         Assert.NotNull(response);
-        Assert.Equal("ok", response!.Status);
+        Assert.Equal("ok", response.Status);
     }
 
     [Fact]

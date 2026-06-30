@@ -1,6 +1,6 @@
 # RequestLoggerOptions
 
-`RequestLoggerOptions<TRequest, TResponse>` configures the Serilog request-logging middleware — the level it logs at, the message template, the properties that fill the template, per-request enrichment, and whether downstream exceptions rethrow. It's generic over the pipeline's request and response types, with `TRequest : class`.
+`RequestLoggerOptions<TRequest, TResponse>` configures the Serilog request-logging middleware — the level it logs at, the message template, the properties that fill the template, per-request enrichment, and whether downstream exceptions rethrow. It's generic over the pipeline's request and response types, with `TRequest : notnull` and `TResponse : notnull`.
 
 For wiring and logging behavior, see [Serilog Extensions](Serilog-Extensions). This page is the property reference.
 

@@ -5,7 +5,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageVersion Include="MSL.Plumber.Pipeline" Version="3.0.0" />
+		<PackageVersion Include="MSL.Plumber.Pipeline" Version="6.0.0" />
 		<PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.7" />
 		<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.7" />
 		<PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.7" />

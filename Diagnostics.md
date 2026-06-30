@@ -39,7 +39,7 @@ Three `Use*` methods register the middleware:
 
 `AddPlumberDiagnostics<TRequest, TResponse>` registers the `IOptions` infrastructure for both option types, which is what makes the parameterless `Use*` overloads self-sufficient. In the [CreateBuilder/Configure pattern](Building-A-Pipeline#the-createbuilderconfigure-pattern), `AddPlumberDiagnostics` belongs in `CreateBuilder` and the `Use*` call in `Configure`.
 
-The request type must be a reference type — the extension methods constrain `TRequest : class`.
+The request and response types are constrained `notnull` — any non-null value or reference type works, including value-type requests such as `int` or a `struct` event. (Through v5 these extensions constrained `TRequest : class` and excluded value-type requests; v6 relaxed that to match the core pipeline.)
 
 ## Collecting the telemetry
 

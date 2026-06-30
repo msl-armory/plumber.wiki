@@ -38,7 +38,7 @@ var response = await handler.InvokeAsync(request);
 
 The middleware needs three things in the provider — `ILogger`, `DiagnosticContext`, and `IOptions<RequestLoggerOptions<TRequest, TResponse>>`. `AddSerilogRequestLogging` is the one-call convenience that registers all three; if you already configure Serilog through a host or your own `AddSerilog`, register the options with `AddOptions`/`Configure` and the middleware resolves the rest.
 
-The request type must be a reference type — the extension methods constrain `TRequest : class`.
+The request and response types are constrained `notnull` — any non-null value or reference type works, including value-type requests such as `int` or a `struct` event. (Through v5 these extensions constrained `TRequest : class` and excluded value-type requests; v6 relaxed that to match the core pipeline.)
 
 ## Where it sits in the pipeline
 
