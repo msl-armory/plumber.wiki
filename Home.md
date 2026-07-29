@@ -1,4 +1,3 @@
-![Plumber](https://raw.githubusercontent.com/marklauter/plumber/main/images/plumber.comic.small.png "Plumber")
 ![MSL Armory](https://raw.githubusercontent.com/marklauter/plumber/main/images/msl.armory.small.png "MSL Armory")
 
 # Plumber
