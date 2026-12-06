@@ -413,7 +413,7 @@ catch (Exception ex)
 }
 ```
 
-For structured logging across the pipeline, layer an [error boundary middleware](https://github.com/marklauter/plumber#error-handling) above signature verification — a top-of-chain middleware that catches everything below it and logs with the request ID before rethrowing.
+For structured logging across the pipeline, layer an [error boundary middleware](https://github.com/msl-armory/plumber#error-handling) above signature verification — a top-of-chain middleware that catches everything below it and logs with the request ID before rethrowing.
 
 ## Testing
 

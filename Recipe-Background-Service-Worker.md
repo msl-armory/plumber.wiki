@@ -37,7 +37,7 @@ public sealed record QueueMessage(
     int DeliveryCount);
 ```
 
-Use `Unit` as the response type — a worker pipeline exists to do work, not to return a value. See the [Unit section of the README](https://github.com/marklauter/plumber#pipelines-with-no-response-unit) for the rationale.
+Use `Unit` as the response type — a worker pipeline exists to do work, not to return a value. See the [Unit section of the README](https://github.com/msl-armory/plumber#pipelines-with-no-response-unit) for the rationale.
 
 ## The middleware
 
@@ -332,7 +332,7 @@ handler.Use<RetryMiddleware>(3, TimeSpan.FromMilliseconds(200));
 
 `RetryMiddleware` is a top-of-chain middleware: register it first in `WorkerPipeline.Configure`, above `ValidateMessageMiddleware`, so it wraps validation, deserialize, and dispatch and retries the whole unit of work.
 
-Wrap with an [error boundary](https://github.com/marklauter/plumber#error-handling) — a top-of-chain middleware that catches and logs everything below it — if you want every exception logged before it reaches the worker. Register the boundary first so it sees everything downstream throws.
+Wrap with an [error boundary](https://github.com/msl-armory/plumber#error-handling) — a top-of-chain middleware that catches and logs everything below it — if you want every exception logged before it reaches the worker. Register the boundary first so it sees everything downstream throws.
 
 ## Testing
 

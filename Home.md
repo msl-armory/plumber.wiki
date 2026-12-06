@@ -1,4 +1,4 @@
-![MSL Armory](https://raw.githubusercontent.com/marklauter/plumber/main/images/msl.armory.small.png "MSL Armory")
+![MSL Armory](https://raw.githubusercontent.com/msl-armory/plumber/main/images/msl.armory.small.png "MSL Armory")
 
 # Plumber
 
@@ -57,6 +57,6 @@ Console.WriteLine(greeting); // Hello, World!
 
 ## Scope of this wiki
 
-These pages document Plumber **v5.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/marklauter/plumber/releases/tag/v2.3.3) for projects still on the v2 line.
+These pages document Plumber **v5.x**. The v2.x README is preserved on the [v2.3.3 release tag](https://github.com/msl-armory/plumber/releases/tag/v2.3.3) for projects still on the v2 line.
 
-Plumber targets .NET 10. The [README](https://github.com/marklauter/plumber/blob/main/README.md) in the repository root is the canonical short-form reference; this wiki expands on it with beginner content, recipes, and per-type API reference.
+Plumber targets .NET 10. The [README](https://github.com/msl-armory/plumber/blob/main/README.md) in the repository root is the canonical short-form reference; this wiki expands on it with beginner content, recipes, and per-type API reference.

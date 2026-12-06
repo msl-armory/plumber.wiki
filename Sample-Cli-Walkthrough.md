@@ -1,6 +1,6 @@
 # Sample.Cli walkthrough
 
-`Sample.Cli` is a small CLI in the [Plumber repository](https://github.com/marklauter/plumber/tree/main/Sample.Cli). It reads text from stdin or command-line arguments, runs it through a four-step pipeline (validate, normalize, tokenize, report), and prints a structured `TextReport`. This page walks through every file and explains why the application is shaped the way it is.
+`Sample.Cli` is a small CLI in the [Plumber repository](https://github.com/msl-armory/plumber/tree/main/Sample.Cli). It reads text from stdin or command-line arguments, runs it through a four-step pipeline (validate, normalize, tokenize, report), and prints a structured `TextReport`. This page walks through every file and explains why the application is shaped the way it is.
 
 If you'd rather *build* a similar app from scratch, the [Tutorial](Tutorial) does that with a log-line summarizer instead, introducing concepts one at a time. This page assumes you've read the Tutorial (or are comfortable enough with Plumber to skip it).
 

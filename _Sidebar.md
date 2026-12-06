@@ -38,4 +38,4 @@
 - [Configuration reload](Recipe-Configuration-Reload)
 
 ---
-[Repo](https://github.com/marklauter/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/) · [NuGet — Serilog](https://www.nuget.org/packages/MSL.Plumber.Serilog.Extensions/) · [NuGet — Diagnostics](https://www.nuget.org/packages/MSL.Plumber.Diagnostics/)
+[Repo](https://github.com/msl-armory/plumber) · [NuGet](https://www.nuget.org/packages/MSL.Plumber.Pipeline/) · [NuGet — Testing](https://www.nuget.org/packages/MSL.Plumber.Pipeline.Testing/) · [NuGet — Serilog](https://www.nuget.org/packages/MSL.Plumber.Serilog.Extensions/) · [NuGet — Diagnostics](https://www.nuget.org/packages/MSL.Plumber.Diagnostics/)
